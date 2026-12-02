@@ -3,13 +3,23 @@
 const $ = (s, el = document) => el.querySelector(s);
 const main = $("#main");
 const cache = {};
+// Data lives on the gh-pages branch (published by GitHub Actions). If Pages is serving another
+// branch, fall back to reading the same files straight from gh-pages via raw.githubusercontent.com.
+const RAW = "https://raw.githubusercontent.com/ajaydhamija/SimplyGoTrading/gh-pages/data/";
+let dataBase = null;
 async function load(name) {
   if (cache[name]) return cache[name];
-  try {
-    const r = await fetch(`data/${name}.json?v=${Math.floor(Date.now() / 300000)}`);
-    if (!r.ok) throw new Error(r.status);
-    return (cache[name] = await r.json());
-  } catch (e) { return null; }
+  const v = Math.floor(Date.now() / 300000);
+  for (const base of dataBase ? [dataBase] : ["data/", RAW]) {
+    try {
+      const r = await fetch(`${base}${name}.json?v=${v}`);
+      if (!r.ok) continue;
+      const j = await r.json();
+      dataBase = base;
+      return (cache[name] = j);
+    } catch (e) { /* try next source */ }
+  }
+  return null;
 }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const n = (v, d = 2) => v == null || isNaN(v) ? "—" : Number(v).toLocaleString("en-IN", { maximumFractionDigits: d, minimumFractionDigits: d });
