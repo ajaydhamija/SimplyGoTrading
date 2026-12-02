@@ -153,11 +153,13 @@ def main():
     bans = section("ban_list", lambda: [] if DEMO else S.ban_list(nse)) or []
 
     # ---------- live NSE snapshot (indices + Nifty 500 quotes)
-    def nse_live():
-        idx = nse.get("/api/allIndices")
-        n500 = nse.get("/api/equity-stockIndices", {"index": "NIFTY 500"})
-        return idx, n500
-    live = None if DEMO else section("nse_live", nse_live)
+    live = None
+    if not DEMO:
+        idx = section("nse_indices", lambda: nse.get("/api/allIndices"))
+        # NSE wants %20, not '+', in the index name
+        n500 = section("nse_n500", lambda: nse.get("/api/equity-stockIndices?index=NIFTY%20500"))
+        if idx or n500:
+            live = (idx or {}, n500 or {})
     live_quotes = {}
     if live:
         for d in live[1].get("data", []):
@@ -312,7 +314,7 @@ def main():
             rng = np.random.default_rng(1)
             yd = {k: pd.DataFrame({"Close": [100.0, 100 * (1 + rng.normal(0, 0.01))]}) for k in yq}
         else:
-            yd = S.yahoo_daily(list(yq), period="5d")
+            yd = S.yahoo_daily(list(yq), period="5d", min_len=2)
         gl, cm = [], []
         for k, nm in yq.items():
             d = yd.get(k)

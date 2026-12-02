@@ -179,7 +179,7 @@ def option_chain(nse: NSE, symbol: str) -> dict:
 
 
 # ----------------------------------------------------------------------- yahoo
-def yahoo_daily(tickers: list[str], period="2y") -> dict[str, pd.DataFrame]:
+def yahoo_daily(tickers: list[str], period="2y", min_len: int = 31) -> dict[str, pd.DataFrame]:
     import yfinance as yf
     out = {}
     for i in range(0, len(tickers), 100):
@@ -190,7 +190,7 @@ def yahoo_daily(tickers: list[str], period="2y") -> dict[str, pd.DataFrame]:
             try:
                 df = data[t] if len(chunk) > 1 else data
                 df = df[["Open", "High", "Low", "Close", "Volume"]].dropna()
-                if len(df) > 30:
+                if len(df) >= min_len:
                     out[t] = df
             except Exception:
                 continue
