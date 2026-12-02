@@ -428,8 +428,8 @@ V.calendar = async tab => {
     const ipoCols = [{ k: "co", h: "Company", l: 1, v: r => pick(r, "companyName", "company", "name"), f: r => `<b>${esc(pick(r, "companyName", "company", "name"))}</b>` },
       { k: "sym", h: "Symbol", l: 1, v: r => pick(r, "symbol") }, { k: "ser", h: "Type", l: 1, v: r => pick(r, "series", "issueType") },
       { k: "op", h: "Opens", l: 1, v: r => pick(r, "issueStartDate", "startDate") }, { k: "cl", h: "Closes", l: 1, v: r => pick(r, "issueEndDate", "endDate") },
-      { k: "pr", h: "Price band", l: 1, v: r => pick(r, "issuePrice", "priceBand", "price") }, { k: "sz", h: "Issue size", l: 1, v: r => pick(r, "issueSize") },
-      { k: "sub", h: "Subscribed ×", v: r => pick(r, "noOfTime", "subscription") }];
+      { k: "pr", h: "Price band", l: 1, v: r => pick(r, "issuePrice", "priceBand", "price") }, { k: "sz", h: "Shares offered", v: r => +pick(r, "issueSize", "noOfSharesOffered") || null, f: r => n0(+pick(r, "issueSize", "noOfSharesOffered")) },
+      { k: "sub", h: "Subscribed ×", v: r => +pick(r, "noOfTime") || null, f: r => pick(r, "noOfTime") == null ? "—" : n(+pick(r, "noOfTime")) + "×" }];
     const V2 = c => c.map(x => ({ ...x, f: x.f || (r => esc(x.v(r) ?? "—")) }));
     cb.innerHTML = `${stale("ipo_current")}<h2>Open now</h2><div id="ic"></div><h2>Upcoming</h2><div id="iu"></div>`;
     $("#ic").append(table(V2(ipoCols), cal.ipo_current || [], { empty: "No IPO data from NSE yet. It appears after the next refresh where NSE responds." }));
