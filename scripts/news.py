@@ -19,13 +19,11 @@ FEEDS = [
     ("Markets", "Moneycontrol", "https://www.moneycontrol.com/rss/marketreports.xml"),
     ("Markets", "Moneycontrol", "https://www.moneycontrol.com/rss/business.xml"),
     ("Markets", "Mint", "https://www.livemint.com/rss/markets"),
-    ("Markets", "Business Standard", "https://www.business-standard.com/rss/markets-106.rss"),
     ("Global", "CNBC", "https://www.cnbc.com/id/20910258/device/rss/rss.html"),
     ("Global", "CNBC", "https://www.cnbc.com/id/100003114/device/rss/rss.html"),
     ("Commodities", "ET Commodities", "https://economictimes.indiatimes.com/markets/commodities/rssfeeds/1808152121.cms"),
     ("Regulators", "SEBI", "https://www.sebi.gov.in/sebirss.xml"),
     ("Regulators", "RBI", "https://www.rbi.org.in/pressreleases_rss.xml"),
-    ("Regulators", "NSE circulars", "https://nsearchives.nseindia.com/content/RSS/Circulars.xml"),
 ]
 
 POS = re.compile(r"\b(surge|surges|jump|jumps|soar|soars|rally|rallies|gain|gains|rise|rises|beat|beats|upgrade|"

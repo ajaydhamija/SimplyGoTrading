@@ -380,8 +380,8 @@ V.calendar = async () => {
 
 V.insider = async () => {
   const d = await load("insider"); const rows = d?.rows || [];
-  main.innerHTML = `<h1>Insider trades</h1><p class="lede">SEBI PIT disclosures from the last 30 days. Promoter buying in the open market is the signal most traders watch.</p><div class="tabs" role="group">${["All", "Buy", "Sell"].map((t, i) => `<button data-f="${t}" aria-pressed="${i === 0}">${t}</button>`).join("")}</div><div id="it"></div>`;
-  const draw = f => $("#it").replaceChildren(table([{ k: "date", h: "Date", l: 1 }, { k: "s", h: "Symbol", l: 1, f: r => link(r.s) }, { k: "who", h: "Person", l: 1 }, { k: "cat", h: "Category", l: 1 }, { k: "type", h: "Type", l: 1, f: r => tag(r.type, /buy/i.test(r.type) ? "b" : /sell/i.test(r.type) ? "s" : "") }, { k: "mode", h: "Mode", l: 1 }, { k: "qty", h: "Qty", f: r => n0(r.qty) }, { k: "val", h: "Value", f: r => cr(r.val) }],
+  main.innerHTML = `<h1>Insider trades</h1><p class="lede">${d?.source === "announcements" ? "NSE's insider-trading feed was empty this run, so these are insider and takeover (SAST) disclosures filed as corporate announcements." : "SEBI PIT disclosures from the last 30 days. Promoter buying in the open market is the signal most traders watch."}</p><div class="tabs" role="group">${["All", "Buy", "Sell"].map((t, i) => `<button data-f="${t}" aria-pressed="${i === 0}">${t}</button>`).join("")}</div><div id="it"></div>`;
+  const draw = f => $("#it").replaceChildren(table([{ k: "date", h: "Date", l: 1 }, { k: "s", h: "Symbol", l: 1, f: r => link(r.s) }, { k: "who", h: "Person", l: 1 }, { k: "cat", h: "Category", l: 1 }, { k: "type", h: "Type", l: 1, f: r => tag(r.type, /buy/i.test(r.type) ? "b" : /sell/i.test(r.type) ? "s" : "") }, { k: "mode", h: "Mode", l: 1, f: r => `<span style="white-space:normal">${esc(r.mode)}</span>${r.url ? ` <a href="${esc(r.url)}" target="_blank" rel="noopener">Filing</a>` : ""}` }, { k: "qty", h: "Qty", f: r => n0(r.qty) }, { k: "val", h: "Value", f: r => cr(r.val) }],
     rows.filter(r => f === "All" || new RegExp(f, "i").test(r.type || "")), { sort: "val", empty: "No disclosures loaded yet." }));
   main.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { main.querySelectorAll("[data-f]").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(b.dataset.f); });
   draw("All");
@@ -452,7 +452,7 @@ V.data = async () => {
   ["Fundamentals (P/E, ROE, debt, growth…)", "Yahoo Finance .info, ~150 stocks per run, 7-day cache", "Weekly per stock"],
   ["Global indices, commodities, currency", "Yahoo Finance (^GSPC, GC=F, USDINR=X …)", "Every run"],
   ["Commodity scanner (MCX proxies)", "Yahoo futures GC=F SI=F CL=F BZ=F NG=F HG=F ALI=F PL=F, BTC/ETH, daily + 15-min", "Every run"],
-  ["News headlines", "RSS: Economic Times, Moneycontrol, Mint, Business Standard, CNBC, SEBI, RBI, NSE circulars", "Every run"],
+  ["News headlines", "RSS: Economic Times, Moneycontrol, Mint, CNBC, SEBI, RBI", "Every run"],
   ["Corporate announcements", "NSE /api/corporate-announcements", "Every run"],
   ["Backtests", "Computed from the daily OHLCV above (3 years)", "Once a day"]];
   main.innerHTML = `<div class="prose"><h1>Data &amp; method</h1><p class="lede">Everything here is built from free public sources by a GitHub Actions job — no server, no paid feed. Last build: ${esc(meta?.updated || "not yet")} IST.</p>
@@ -482,7 +482,7 @@ V.news = async tab => {
   const d = await load("news"); if (!d) return noData();
   tab = tab || "All";
   const cats = ["All", "Markets", "Global", "Commodities", "Regulators", "Announcements"];
-  main.innerHTML = `<h1>News</h1><p class="lede">Headlines from Economic Times, Moneycontrol, Mint, Business Standard, CNBC, SEBI, RBI and NSE, refreshed with every data build. Tone is a simple keyword read, not a verdict.</p>
+  main.innerHTML = `<h1>News</h1><p class="lede">Headlines from Economic Times, Moneycontrol, Mint, CNBC, SEBI and RBI plus NSE filings, refreshed with every data build. Tone is a simple keyword read, not a verdict.</p>
   <div class="tabs" role="group">${cats.map(c => `<button data-c="${c}" aria-pressed="${c === tab}">${c}</button>`).join("")}</div>
   <div class="filters"><input id="nq" class="field" style="max-width:320px" placeholder="Filter by word or symbol" aria-label="Filter headlines"><label class="count"><input type="checkbox" id="ntag"> Only headlines that mention a stock</label></div><div id="nl"></div>`;
   const draw = () => {

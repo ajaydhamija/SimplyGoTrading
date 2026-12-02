@@ -72,8 +72,7 @@ publishes the site plus data to the `gh-pages` branch. The browser only reads st
 
 ## 3b. News, commodities, backtests
 
-* **News** — RSS headlines (ET Markets, ET Stocks, Moneycontrol, Mint, Business Standard, CNBC, ET Commodities,
-  SEBI, RBI, NSE circulars) plus NSE `/api/corporate-announcements`. Only title, link, source and time are
+* **News** — RSS headlines (ET Markets, ET Stocks, Moneycontrol, Mint, CNBC, ET Commodities, SEBI, RBI) plus NSE `/api/corporate-announcements`. Only title, link, source and time are
   stored. Headlines are tagged with NSE symbols they mention and given a keyword tone (+/−).
 * **Commodities** — Yahoo futures `GC=F SI=F CL=F BZ=F NG=F HG=F ALI=F PL=F`, `BTC-USD ETH-USD`, `USDINR=X`.
   Same technical/SMC/CPR engine as stocks, daily and 15-minute. ₹ parity = futures × USD/INR × unit factor

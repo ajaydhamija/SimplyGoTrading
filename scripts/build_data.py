@@ -451,7 +451,15 @@ def main():
             if raw:
                 break
         if not raw:
-            raise RuntimeError(f"corporates-pit returned no rows (keys: {seen_keys})")
+            # Fallback: insider / SAST disclosures filed as corporate announcements
+            ann = nse.get("/api/corporate-announcements", {"index": "equities"})
+            ann = ann if isinstance(ann, list) else ann.get("data", [])
+            hits = [a for a in ann if re.search(r"insider|takeover|SAST", f"{a.get('desc')} {a.get('attchmntText')}", re.I)]
+            if not hits:
+                raise RuntimeError(f"corporates-pit returned no rows (keys: {seen_keys}) and no disclosures in announcements")
+            return {"source": "announcements", "rows": [{"s": a.get("symbol"), "who": a.get("sm_name"), "cat": a.get("desc"),
+                     "type": "Disclosure", "mode": (a.get("attchmntText") or "")[:160], "qty": None, "val": None,
+                     "date": a.get("an_dt"), "url": a.get("attchmntFile")} for a in hits[:300]]}
         rows_ = []
         for r in raw[:600]:
             rows_.append({"s": r.get("symbol"), "who": r.get("acqName"), "cat": r.get("personCategory"),
