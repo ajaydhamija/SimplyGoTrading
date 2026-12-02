@@ -498,14 +498,28 @@ def main():
         ann = nse.get("/api/corporate-announcements",
                       {"index": "equities", "from_date": f"{f7:%d-%m-%Y}", "to_date": f"{to:%d-%m-%Y}"}, referer=apage)
         ann = ann if isinstance(ann, list) else ann.get("data", [])
-        pat = re.compile(r"insider trading|prohibition of insider|regulation 7|reg\.? ?7|takeover|SAST|regulation 29|regulation 31|acquisition of shares|pledge", re.I)
-        hits = [a for a in ann if pat.search(f"{a.get('desc')} {a.get('attchmntText')}") and not re.search(r"trading window", f"{a.get('desc')} {a.get('attchmntText')}", re.I)]
+        def kind(a):
+            txt = f"{a.get('desc')} {a.get('attchmntText')}"
+            if re.search(r"trading window", txt, re.I):
+                return None
+            if re.search(r"open offer", txt, re.I):
+                return "Open offer"
+            if re.search(r"pledge", txt, re.I):
+                return "Pledge"
+            if re.search(r"prohibition of insider|insider trading|\bPIT\b|reg(ulation)?\.? ?7 ?\(2\)|form [bcd]\b", txt, re.I):
+                return "Insider trade (PIT)"
+            if re.search(r"takeover|substantial acquisition|\bSAST\b|reg(ulation)?\.? ?(29|31|10) ?\(", txt, re.I):
+                return "Stake change (SAST)"
+            return None
+        hits = [(a, kind(a)) for a in ann]
+        hits = [(a, k) for a, k in hits if k]
         status["insider_debug"] = {"ok": True, "detail": f"PIT: {', '.join(seen)}; announcements 7d: {len(ann)}, matched {len(hits)}"}
         if not hits:
             raise RuntimeError(f"PIT feed empty ({', '.join(seen)}); no insider filings among {len(ann)} announcements")
-        return {"source": "announcements", "rows": [{"s": a.get("symbol"), "who": a.get("sm_name"), "cat": a.get("desc"),
-                 "type": "Disclosure", "mode": (a.get("attchmntText") or "")[:200], "qty": None, "val": None,
-                 "date": a.get("an_dt"), "url": a.get("attchmntFile")} for a in hits[:400]]}
+        clean_txt = lambda s: re.sub(r"^.*?has (informed|submitted to) the Exchange (regarding|about|a copy of)\s*'?", "", s or "", flags=re.I).strip(" '")
+        return {"source": "announcements", "rows": [{"s": a.get("symbol"), "who": a.get("sm_name"), "kind": k,
+                 "text": clean_txt(a.get("attchmntText"))[:220], "date": a.get("an_dt"), "url": a.get("attchmntFile")}
+                for a, k in hits[:400]]}
     section("insider", insider, "insider.json")
 
     # ---------- news (RSS headlines + NSE corporate announcements)

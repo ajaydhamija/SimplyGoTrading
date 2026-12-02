@@ -443,8 +443,20 @@ V.calendar = async tab => {
 
 V.insider = async () => {
   const d = await load("insider"); const rows = d?.rows || [];
-  main.innerHTML = `<h1>Insider trades</h1><p class="lede">${d?.source === "announcements" ? "NSE's insider-trading feed was empty this run, so these are insider and takeover (SAST) disclosures filed as corporate announcements." : "SEBI PIT disclosures from the last 30 days. Promoter buying in the open market is the signal most traders watch."}</p><div class="tabs" role="group">${["All", "Buy", "Sell"].map((t, i) => `<button data-f="${t}" aria-pressed="${i === 0}">${t}</button>`).join("")}</div><div id="it"></div>`;
-  const draw = f => $("#it").replaceChildren(table([{ k: "date", h: "Date", l: 1 }, { k: "s", h: "Symbol", l: 1, f: r => link(r.s) }, { k: "who", h: "Person", l: 1 }, { k: "cat", h: "Category", l: 1 }, { k: "type", h: "Type", l: 1, f: r => tag(r.type, /buy/i.test(r.type) ? "b" : /sell/i.test(r.type) ? "s" : "") }, { k: "mode", h: "Mode", l: 1, f: r => `<span style="white-space:normal">${esc(r.mode)}</span>${r.url ? ` <a href="${esc(r.url)}" target="_blank" rel="noopener">Filing</a>` : ""}` }, { k: "qty", h: "Qty", f: r => n0(r.qty) }, { k: "val", h: "Value", f: r => cr(r.val) }],
+  if (d?.source === "announcements") {
+    const kinds = ["All", ...new Set(rows.map(r => r.kind))];
+    main.innerHTML = `<h1>Insider trades &amp; stake changes</h1><p class="lede">Filings from the last 7 days where promoters, directors or large holders reported buying, selling or pledging shares. NSE's structured insider feed doesn't answer automated requests, so these come from company filings. Open a filing for the quantity and price.</p>
+    <div class="tabs" role="group">${kinds.map((k, i) => `<button data-f="${esc(k)}" aria-pressed="${i === 0}">${esc(k)}</button>`).join("")}</div><div id="it"></div>`;
+    const draw = f => $("#it").replaceChildren(table([{ k: "date", h: "Filed", l: 1 }, { k: "s", h: "Symbol", l: 1, f: r => link(r.s) }, { k: "who", h: "Company", l: 1 },
+      { k: "kind", h: "Type", l: 1, f: r => tag(r.kind, /Insider/.test(r.kind) ? "g" : /Pledge/.test(r.kind) ? "s" : "") },
+      { k: "text", h: "Filing", l: 1, f: r => `<span style="white-space:normal;display:block;min-width:300px">${esc(r.text)}</span>` },
+      { k: "url", h: "", f: r => r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">Open PDF</a>` : "" }],
+      rows.filter(r => f === "All" || r.kind === f), { empty: "No filings of this type this week." }));
+    main.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { main.querySelectorAll("[data-f]").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(b.dataset.f); });
+    draw("All"); return;
+  }
+  main.innerHTML = `<h1>Insider trades</h1><p class="lede">SEBI insider-trading disclosures from the last 30 days. Promoter buying in the open market is the signal most traders watch.</p><div class="tabs" role="group">${["All", "Buy", "Sell"].map((t, i) => `<button data-f="${t}" aria-pressed="${i === 0}">${t}</button>`).join("")}</div><div id="it"></div>`;
+  const draw = f => $("#it").replaceChildren(table([{ k: "date", h: "Date", l: 1 }, { k: "s", h: "Symbol", l: 1, f: r => link(r.s) }, { k: "who", h: "Person", l: 1 }, { k: "cat", h: "Category", l: 1 }, { k: "type", h: "Type", l: 1, f: r => tag(r.type, /buy/i.test(r.type) ? "b" : /sell/i.test(r.type) ? "s" : "") }, { k: "mode", h: "Mode", l: 1 }, { k: "qty", h: "Qty", f: r => n0(r.qty) }, { k: "val", h: "Value", f: r => cr(r.val) }],
     rows.filter(r => f === "All" || new RegExp(f, "i").test(r.type || "")), { sort: "val", empty: "No disclosures loaded yet." }));
   main.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { main.querySelectorAll("[data-f]").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(b.dataset.f); });
   draw("All");
