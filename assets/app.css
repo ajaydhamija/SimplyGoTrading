@@ -95,6 +95,8 @@ form.journal label{font-size:.8rem;color:var(--muted);display:flex;flex-directio
 .empty{padding:2rem;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:var(--r2)}
 
 @media (max-width:860px){
+  .heat .cell{flex-basis:30%!important;min-height:64px!important}
+  .heat.sectors .cell{flex-basis:45%!important;min-height:84px!important}
   body{grid-template-columns:1fr}
   .side{position:sticky;top:0;height:auto;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:.4rem;background:var(--bg);z-index:4;white-space:nowrap}
   .top{position:static;flex-wrap:wrap}

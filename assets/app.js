@@ -184,21 +184,40 @@ V.home = async () => {
 };
 const pct0cr = v => v == null ? "—" : `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : ""}₹${n(v, 0)} Cr</span>`;
 
-V.heatmap = async () => {
+V.heatmap = async sector => {
   const st = await load("stocks"); if (!st) return noData();
+  sector = sector ? decodeURIComponent(sector) : null;
   const mode = store.get("heatmode", "all");
-  const rows = st.rows.filter(r => mode === "all" || (mode === "fno" && r.fno));
+  const rows = st.rows.filter(r => mode === "all" || r.fno);
   const size = r => Math.sqrt(r.ffmc || r.f?.mcap || 1e10);
+  const color = c => { const a = Math.min(Math.abs(c || 0) / 3, 1); return c >= 0 ? `rgba(31,${150 + a * 40 | 0},${120 + a * 20 | 0},${0.3 + a * 0.65})` : `rgba(${190 + a * 40 | 0},60,85,${0.3 + a * 0.65})`; };
+  const toggle = `<div class="tabs" role="group" aria-label="Universe">${[["all", "Nifty 500"], ["fno", "F&O stocks"]].map(([k, t]) => `<button aria-pressed="${mode === k}" data-m="${k}">${t}</button>`).join("")}</div>`;
+  const wire = () => main.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { store.set("heatmode", b.dataset.m); V.heatmap(sector ? encodeURIComponent(sector) : ""); });
   const groups = {};
   rows.forEach(r => (groups[r.sec] ??= []).push(r));
-  const color = c => { const a = Math.min(Math.abs(c || 0) / 4, 1); return c >= 0 ? `rgba(31,${150 + a * 40 | 0},${120 + a * 20 | 0},${0.35 + a * 0.6})` : `rgba(${190 + a * 40 | 0},60,85,${0.35 + a * 0.6})`; };
-  const secs = Object.entries(groups).map(([k, v]) => ({ k, v, chg: v.reduce((s, r) => s + (r.chg || 0) * size(r), 0) / v.reduce((s, r) => s + size(r), 0), w: v.reduce((s, r) => s + size(r), 0) })).sort((a, b) => b.w - a.w);
-  const top = 1e9; const smax = Math.max(...rows.map(size));
-  main.innerHTML = `<h1>Heatmap</h1><p class="lede">Tile size follows free-float market cap; colour follows today's change.</p>
-  <div class="tabs" role="group" aria-label="Universe">${[["all", "Nifty 500"], ["fno", "F&O stocks"]].map(([k, t]) => `<button aria-pressed="${mode === k}" data-m="${k}">${t}</button>`).join("")}</div>
-  ${secs.map(s => `<section class="sector-block"><h3><span>${esc(s.k)}</span>${pct(s.chg)}</h3><div class="heat">${s.v.sort((a, b) => size(b) - size(a)).slice(0, top).map(r =>
-    `<a class="cell" href="#/stock/${encodeURIComponent(r.s)}" style="flex-basis:${70 + 250 * size(r) / smax | 0}px;background:${color(r.chg)}" title="${esc(r.n)}"><b>${esc(r.s)}</b><span>${r.chg > 0 ? "+" : ""}${n(r.chg)}%</span></a>`).join("")}</div></section>`).join("")}`;
-  main.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { store.set("heatmode", b.dataset.m); V.heatmap(); });
+  const secs = Object.entries(groups).map(([k, v]) => {
+    const w = v.reduce((s, r) => s + size(r), 0);
+    return { k, v, w, chg: v.reduce((s, r) => s + (r.chg || 0) * size(r), 0) / w, adv: v.filter(r => r.chg > 0).length };
+  }).sort((a, b) => b.chg - a.chg);
+
+  if (!sector || !groups[sector]) {
+    const wmax = Math.max(...secs.map(s => s.w));
+    main.innerHTML = `<h1>Sector heatmap</h1><p class="lede">Sectors from strongest to weakest today, weighted by free-float market cap. Tile size follows the sector's market cap. Tap a sector to see its stocks.</p>${toggle}
+    <div class="heat sectors">${secs.map(s => `<a class="cell" href="#/heatmap/${encodeURIComponent(s.k)}" style="flex-basis:${140 + 260 * Math.sqrt(s.w / wmax) | 0}px;min-height:92px;background:${color(s.chg)}" aria-label="${esc(s.k)} ${n(s.chg)}%">
+      <b style="font-size:.95rem">${esc(s.k)}</b><span style="font-size:1.05rem;font-weight:600">${s.chg > 0 ? "+" : ""}${n(s.chg)}%</span><span>${s.adv} up · ${s.v.length - s.adv} down</span></a>`).join("")}</div>`;
+    wire(); return;
+  }
+  const s = secs.find(x => x.k === sector);
+  const list = s.v.slice().sort((a, b) => b.chg - a.chg);
+  const smax = Math.max(...list.map(size));
+  const i = secs.indexOf(s);
+  main.innerHTML = `<p><a href="#/heatmap">All sectors</a></p><h1>${esc(sector)}</h1>
+    <p class="lede">${pct(s.chg)} today · ${s.adv} of ${list.length} stocks up · ranked ${i + 1} of ${secs.length} sectors. Stocks run from strongest to weakest; tile size follows market cap.</p>${toggle}
+    <div class="heat">${list.map(r => `<a class="cell" href="#/stock/${encodeURIComponent(r.s)}" style="flex-basis:${90 + 230 * size(r) / smax | 0}px;min-height:70px;background:${color(r.chg)}" title="${esc(r.n)}"><b>${esc(r.s)}</b><span>${n(r.ltp)}</span><span>${r.chg > 0 ? "+" : ""}${n(r.chg)}%</span></a>`).join("")}</div>
+    <h2>Stocks in this sector</h2><div id="sect"></div>
+    <p>${i > 0 ? `<a href="#/heatmap/${encodeURIComponent(secs[i - 1].k)}">Stronger: ${esc(secs[i - 1].k)}</a>` : ""}${i > 0 && i < secs.length - 1 ? " &nbsp;·&nbsp; " : ""}${i < secs.length - 1 ? `<a href="#/heatmap/${encodeURIComponent(secs[i + 1].k)}">Weaker: ${esc(secs[i + 1].k)}</a>` : ""}</p>`;
+  $("#sect").append(table([C.sym, C.ltp, C.chg, C.rv, C.rsi, C.st, C.smc, C.deliv], list, { sort: "chg" }));
+  wire();
 };
 
 V.screener = async (arg, groupsOnly) => {
