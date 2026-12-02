@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SimplyGo Trading — Indian market scanners, SMC & F&O analytics</title>
+<meta name="description" content="Free NSE scanners: technical, Smart Money Concepts, stop-loss hunt detection, CPR intraday levels, option-chain analytics, FII/DII flows, heatmaps and a trade journal.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/app.css">
+<script src="assets/vendor/lightweight-charts.standalone.production.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="#/"><span class="lens" aria-hidden="true"></span>SimplyGo Trading</a>
+  <form class="search" id="searchForm" role="search">
+    <label for="q" class="sr">Find a stock</label>
+    <input id="q" list="symlist" placeholder="Find a stock — e.g. RELIANCE" autocomplete="off">
+    <datalist id="symlist"></datalist>
+  </form>
+  <span class="stamp" id="stamp">Loading…</span>
+</header>
+<nav class="side" id="nav" aria-label="Sections">
+  <a href="#/">Market today</a>
+  <a href="#/heatmap">Heatmap</a>
+  <a href="#/screener">Screeners</a>
+  <a href="#/smc">Smart money</a>
+  <a href="#/intraday">Intraday levels</a>
+  <a href="#/fno">F&amp;O</a>
+  <a href="#/fiidii">FII / DII</a>
+  <a href="#/calendar">Results &amp; IPOs</a>
+  <a href="#/insider">Insider trades</a>
+  <a href="#/journal">Trade journal</a>
+  <a href="#/learn">Playbooks</a>
+  <a href="#/data">Data &amp; method</a>
+</nav>
+<main id="main" tabindex="-1"></main>
+<footer class="foot">
+  SimplyGo Trading is an educational analytics tool, not investment advice. Data from NSE and Yahoo Finance may be delayed or incomplete — verify with your broker before trading.
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

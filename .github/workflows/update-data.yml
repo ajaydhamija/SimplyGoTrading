@@ -1,0 +1,63 @@
+name: Update market data
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # NSE hours are 09:15–15:30 IST = 03:45–10:00 UTC. Every 15 min, Mon–Fri.
+    - cron: "*/15 3-10 * * 1-5"
+    # After-close runs for FII/DII, bhavcopy, delivery % (19:00 and 22:00 IST)
+    - cron: "30 13 * * 1-5"
+    - cron: "30 16 * * 1-5"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: market-data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
+
+      - run: pip install -r scripts/requirements.txt
+
+      # Keeps fundamentals, FII/DII history and last-good copies between runs
+      - name: Restore data cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache
+            data/ohlc
+          key: market-cache-${{ github.run_id }}
+          restore-keys: market-cache-
+
+      - name: Build data
+        run: python scripts/build_data.py
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          cp -r index.html assets data _site/
+          touch _site/.nojekyll
+
+      # Publishes to the gh-pages branch as a single commit (no history bloat)
+      - name: Publish to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./_site
+          publish_branch: gh-pages
+          force_orphan: true
+          commit_message: "data refresh"

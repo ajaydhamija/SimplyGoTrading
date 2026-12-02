@@ -1,0 +1,5 @@
+.cache/
+data/*.json
+data/ohlc/
+__pycache__/
+_site/
