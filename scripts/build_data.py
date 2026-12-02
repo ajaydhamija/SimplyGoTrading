@@ -300,9 +300,14 @@ def main():
                                            "chg": fnum(d.get("percentChange")), "adv": fnum(d.get("advances")),
                                            "dec": fnum(d.get("declines")), "pe": fnum(d.get("pe")),
                                            "yh": fnum(d.get("yearHigh")), "yl": fnum(d.get("yearLow"))})
-            adv = live[1].get("advance", {})
-            out["breadth"] = {"adv": fnum(adv.get("advances")), "dec": fnum(adv.get("declines")),
-                              "unch": fnum(adv.get("unchanged")), "src": "NSE Nifty 500 live"}
+            adv = live[1].get("advance") or {}
+            n5 = next((i for i in out["indices"] if i["name"] == "NIFTY 500"), None)
+            if adv.get("advances"):
+                out["breadth"] = {"adv": fnum(adv.get("advances")), "dec": fnum(adv.get("declines")),
+                                  "unch": fnum(adv.get("unchanged")), "src": "NSE Nifty 500 live"}
+            elif n5 and n5.get("adv") is not None:
+                out["breadth"] = {"adv": n5["adv"], "dec": n5["dec"], "unch": max(0, 500 - n5["adv"] - n5["dec"]),
+                                  "src": "NSE allIndices (Nifty 500)"}
         yq = {"^NSEI": "NIFTY 50", "^NSEBANK": "NIFTY BANK", "^BSESN": "SENSEX", "^INDIAVIX": "INDIA VIX",
               "^CNXIT": "NIFTY IT", "^GSPC": "S&P 500", "^DJI": "Dow Jones", "^IXIC": "Nasdaq",
               "^FTSE": "FTSE 100", "^GDAXI": "DAX", "^N225": "Nikkei 225", "^HSI": "Hang Seng",
