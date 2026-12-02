@@ -471,32 +471,41 @@ def main():
             return {"rows": []}
         to = NOW_IST
         fr = to - timedelta(days=30)
-        tries = [{"index": "equities"},
-                 {"index": "equities", "from_date": f"{fr:%d-%m-%Y}", "to_date": f"{to:%d-%m-%Y}"}]
-        raw, seen_keys = [], None
+        page = "/companies-listing/corporate-filings-insider-trading"
+        nse.visit(page)
+        tries = [{"index": "equities", "from_date": f"{fr:%d-%m-%Y}", "to_date": f"{to:%d-%m-%Y}"},
+                 {"index": "equities"}]
+        raw, seen = [], []
         for params in tries:
-            d = nse.get("/api/corporates-pit", params)
-            raw = d if isinstance(d, list) else (d.get("data") or d.get("acqNameList") or [])
-            seen_keys = list(d.keys())[:6] if isinstance(d, dict) else "list"
+            try:
+                d = nse.get("/api/corporates-pit", params, referer=page)
+            except Exception as e:
+                seen.append(str(e)[:60]); continue
+            raw = d if isinstance(d, list) else (d.get("data") or [])
+            seen.append(f"{len(raw)} rows")
             if raw:
                 break
-        if not raw:
-            # Fallback: insider / SAST disclosures filed as corporate announcements
-            ann = nse.get("/api/corporate-announcements", {"index": "equities"})
-            ann = ann if isinstance(ann, list) else ann.get("data", [])
-            hits = [a for a in ann if re.search(r"insider|takeover|SAST", f"{a.get('desc')} {a.get('attchmntText')}", re.I)]
-            if not hits:
-                raise RuntimeError(f"corporates-pit returned no rows (keys: {seen_keys}) and no disclosures in announcements")
-            return {"source": "announcements", "rows": [{"s": a.get("symbol"), "who": a.get("sm_name"), "cat": a.get("desc"),
-                     "type": "Disclosure", "mode": (a.get("attchmntText") or "")[:160], "qty": None, "val": None,
-                     "date": a.get("an_dt"), "url": a.get("attchmntFile")} for a in hits[:300]]}
-        rows_ = []
-        for r in raw[:600]:
-            rows_.append({"s": r.get("symbol"), "who": r.get("acqName"), "cat": r.get("personCategory"),
-                          "type": r.get("tdpTransactionType") or r.get("acqMode"), "mode": r.get("acqMode"),
-                          "qty": fnum(r.get("secAcq")), "val": fnum(r.get("secVal")),
-                          "date": r.get("acqfromDt") or r.get("date"), "intim": r.get("intimDt")})
-        return {"rows": rows_}
+        if raw:
+            rows_ = [{"s": r.get("symbol"), "who": r.get("acqName"), "cat": r.get("personCategory"),
+                      "type": r.get("tdpTransactionType") or r.get("acqMode"), "mode": r.get("acqMode"),
+                      "qty": fnum(r.get("secAcq")), "val": fnum(r.get("secVal")),
+                      "date": r.get("acqfromDt") or r.get("date"), "intim": r.get("intimDt")} for r in raw[:800]]
+            return {"source": "pit", "rows": rows_}
+        # Backup: insider / takeover disclosures among the last 7 days of corporate filings
+        apage = "/companies-listing/corporate-filings-announcements"
+        nse.visit(apage)
+        f7 = to - timedelta(days=7)
+        ann = nse.get("/api/corporate-announcements",
+                      {"index": "equities", "from_date": f"{f7:%d-%m-%Y}", "to_date": f"{to:%d-%m-%Y}"}, referer=apage)
+        ann = ann if isinstance(ann, list) else ann.get("data", [])
+        pat = re.compile(r"insider trading|prohibition of insider|regulation 7|reg\.? ?7|takeover|SAST|regulation 29|regulation 31|acquisition of shares|pledge", re.I)
+        hits = [a for a in ann if pat.search(f"{a.get('desc')} {a.get('attchmntText')}") and not re.search(r"trading window", f"{a.get('desc')} {a.get('attchmntText')}", re.I)]
+        status["insider_debug"] = {"ok": True, "detail": f"PIT: {', '.join(seen)}; announcements 7d: {len(ann)}, matched {len(hits)}"}
+        if not hits:
+            raise RuntimeError(f"PIT feed empty ({', '.join(seen)}); no insider filings among {len(ann)} announcements")
+        return {"source": "announcements", "rows": [{"s": a.get("symbol"), "who": a.get("sm_name"), "cat": a.get("desc"),
+                 "type": "Disclosure", "mode": (a.get("attchmntText") or "")[:200], "qty": None, "val": None,
+                 "date": a.get("an_dt"), "url": a.get("attchmntFile")} for a in hits[:400]]}
     section("insider", insider, "insider.json")
 
     # ---------- news (RSS headlines + NSE corporate announcements)

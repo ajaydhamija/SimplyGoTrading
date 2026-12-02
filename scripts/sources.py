@@ -47,7 +47,14 @@ class NSE:
                 pass
         self.warm = True
 
-    def get(self, path: str, params: dict | None = None, retries: int = 3):
+    def visit(self, page: str):
+        """Load an NSE page first, as a browser does, so page-specific cookies are set."""
+        try:
+            self.s.get(self.BASE + page, timeout=15)
+        except requests.RequestException:
+            pass
+
+    def get(self, path: str, params: dict | None = None, retries: int = 3, referer: str | None = None):
         if self.fails >= 3:
             raise RuntimeError(f"NSE API skipped after repeated failures ({path})")
         if not self.warm:
@@ -55,7 +62,8 @@ class NSE:
         last = None
         for a in range(retries):
             try:
-                r = self.s.get(self.BASE + path, params=params, timeout=20)
+                hdr = {"Referer": self.BASE + referer} if referer else None
+                r = self.s.get(self.BASE + path, params=params, timeout=20, headers=hdr)
                 if r.status_code == 200 and r.text.strip():
                     self.fails = 0
                     return r.json()
