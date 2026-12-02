@@ -10,6 +10,8 @@ on:
     # After-close runs for FII/DII, bhavcopy, delivery % (19:00 and 22:00 IST)
     - cron: "30 13 * * 1-5"
     - cron: "30 16 * * 1-5"
+    # Pre-market run (07:30 IST): results calendar, IPOs, FII/DII, ban list for the day
+    - cron: "0 2 * * 1-5"
 
 permissions:
   contents: write

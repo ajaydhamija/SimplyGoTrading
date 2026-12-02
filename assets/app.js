@@ -398,13 +398,47 @@ V.fiidii = async () => {
   { k: "db", h: "DII buy", v: r => r.dii?.buy, f: r => n0(r.dii?.buy) }, { k: "ds", h: "DII sell", v: r => r.dii?.sell, f: r => n0(r.dii?.sell) }, { k: "dn", h: "DII net", v: r => r.dii?.net, f: r => pct0cr(r.dii?.net) }], h.slice().reverse()));
 };
 
-V.calendar = async () => {
-  const c = await load("calendar") || {};
-  main.innerHTML = `<h1>Results &amp; IPOs</h1><h2>IPOs open now</h2><div id="ic"></div><h2>Upcoming IPOs</h2><div id="iu"></div><h2>Board meetings &amp; results</h2><div id="ev"></div>`;
-  const generic = (rows, keys) => table(keys.map(([k, h]) => ({ k, h, l: 1 })), rows || [], { empty: "Nothing listed right now." });
-  $("#ic").append(generic(c.ipo_current, [["companyName", "Company"], ["symbol", "Symbol"], ["series", "Type"], ["issueStartDate", "Opens"], ["issueEndDate", "Closes"], ["issuePrice", "Price band"], ["noOfTime", "Subscribed ×"]]));
-  $("#iu").append(generic(c.ipo_upcoming, [["companyName", "Company"], ["symbol", "Symbol"], ["series", "Type"], ["issueStartDate", "Opens"], ["issueEndDate", "Closes"], ["issuePrice", "Price band"]]));
-  $("#ev").append(table([{ k: "date", h: "Date", l: 1 }, { k: "s", h: "Symbol", l: 1, f: r => link(r.s) }, { k: "purpose", h: "Purpose", l: 1 }, { k: "desc", h: "Details", l: 1, f: r => `<span class="dim" style="white-space:normal">${esc(r.desc)}</span>` }], c.events || [], { empty: "No events published yet." }));
+const IPO_RAW = "https://raw.githubusercontent.com/ajaydhamija/IPO_Tracker/main/data/";
+async function loadExt(url) { if (cache[url]) return cache[url]; try { const r = await fetch(url + "?v=" + Math.floor(Date.now() / 300000)); if (!r.ok) return null; return (cache[url] = await r.json()); } catch { return null; } }
+const pick = (o, ...ks) => { for (const k of ks) if (o?.[k] != null && o[k] !== "") return o[k]; return null; };
+const sigTag = s => !s ? "—" : tag(s, /GOOD|HIGH|STRONG|APPLY/i.test(s) ? "b" : /AVOID|WEAK|SKIP/i.test(s) ? "s" : "g");
+
+V.calendar = async tab => {
+  tab = tab || "ipo";
+  const [c, mb, sme] = await Promise.all([load("calendar"), loadExt(IPO_RAW + "tracker.json"), loadExt(IPO_RAW + "sme_tracker.json")]);
+  const cal = c || {};
+  main.innerHTML = `<h1>Results &amp; IPOs</h1>
+  <div class="tabs" role="group">${[["ipo", "IPO scorecard"], ["nse", "IPOs on NSE"], ["results", "Results & board meetings"]].map(([k, l]) => `<button data-t="${k}" aria-pressed="${k === tab}">${l}</button>`).join("")}</div><div id="cb"></div>`;
+  main.querySelectorAll("[data-t]").forEach(b => b.onclick = () => location.hash = "#/calendar/" + b.dataset.t);
+  const cb = $("#cb");
+  const stale = k => (cal.stale || []).includes(k) ? `<p class="dim">NSE didn't respond on the latest refresh, so this is the last copy we received.</p>` : "";
+  if (tab === "ipo") {
+    const cols = sme => [{ k: "ipo", h: "IPO", l: 1, f: r => `<b>${esc(r.ipo)}</b>` }, { k: "close", h: "Closes", l: 1 },
+      { k: "signal", h: "Signal", l: 1, f: r => sigTag(r.signal) }, { k: "final", h: "Score", f: r => r.final != null ? n(r.final, 1) : r.preopen != null ? `<span class="dim">${n(r.preopen, 0)} pre</span>` : "—" },
+      ...(sme ? [{ k: "total", h: "Total ×", f: r => n(r.total) }] : []),
+      { k: "qib", h: "QIB ×", f: r => n(r.qib) }, { k: "nii", h: "NII ×", f: r => n(r.nii) }, { k: "rii", h: "Retail ×", f: r => n(r.rii) },
+      { k: "gmp", h: "GMP %", f: r => r.gmp == null ? "—" : pct(r.gmp) }, { k: "listing_gain", h: "Listing gain", f: r => r.listing_gain == null ? "—" : pct(r.listing_gain) },
+      { k: "decision", h: "Decision", l: 1, f: r => `<span style="white-space:normal">${esc(r.decision)}</span>` },
+      { k: "notes", h: "Notes", l: 1, f: r => `<span class="dim" style="white-space:normal;display:block;min-width:260px">${esc(r.notes)}</span>` }];
+    cb.innerHTML = `<p class="lede">Scores and apply/avoid calls from your IPO scoring system, read live from the <a href="https://ajaydhamija.github.io/IPO_Tracker/" target="_blank" rel="noopener">IPO_Tracker</a> repository.</p>
+      <h2>Mainboard</h2><div id="mb"></div><h2>SME</h2><div id="sme"></div>`;
+    $("#mb").append(table(cols(false), mb || [], { sort: "close", empty: "Couldn't read the mainboard tracker right now." }));
+    $("#sme").append(table(cols(true), sme || [], { sort: "close", empty: "Couldn't read the SME tracker right now." }));
+  } else if (tab === "nse") {
+    const ipoCols = [{ k: "co", h: "Company", l: 1, v: r => pick(r, "companyName", "company", "name"), f: r => `<b>${esc(pick(r, "companyName", "company", "name"))}</b>` },
+      { k: "sym", h: "Symbol", l: 1, v: r => pick(r, "symbol") }, { k: "ser", h: "Type", l: 1, v: r => pick(r, "series", "issueType") },
+      { k: "op", h: "Opens", l: 1, v: r => pick(r, "issueStartDate", "startDate") }, { k: "cl", h: "Closes", l: 1, v: r => pick(r, "issueEndDate", "endDate") },
+      { k: "pr", h: "Price band", l: 1, v: r => pick(r, "issuePrice", "priceBand", "price") }, { k: "sz", h: "Issue size", l: 1, v: r => pick(r, "issueSize") },
+      { k: "sub", h: "Subscribed ×", v: r => pick(r, "noOfTime", "subscription") }];
+    const V2 = c => c.map(x => ({ ...x, f: x.f || (r => esc(x.v(r) ?? "—")) }));
+    cb.innerHTML = `${stale("ipo_current")}<h2>Open now</h2><div id="ic"></div><h2>Upcoming</h2><div id="iu"></div>`;
+    $("#ic").append(table(V2(ipoCols), cal.ipo_current || [], { empty: "No IPO data from NSE yet. It appears after the next refresh where NSE responds." }));
+    $("#iu").append(table(V2(ipoCols.slice(0, 7)), cal.ipo_upcoming || [], { empty: "No upcoming issues listed by NSE right now." }));
+  } else {
+    cb.innerHTML = `${stale("events")}<div id="ev"></div>`;
+    $("#ev").append(table([{ k: "date", h: "Date", l: 1 }, { k: "s", h: "Symbol", l: 1, f: r => link(r.s) }, { k: "purpose", h: "Purpose", l: 1 }, { k: "desc", h: "Details", l: 1, f: r => `<span class="dim" style="white-space:normal">${esc(r.desc)}</span>` }],
+      cal.events || [], { empty: "No board meetings from NSE yet. They appear after the next refresh where NSE responds." }));
+  }
 };
 
 V.insider = async () => {

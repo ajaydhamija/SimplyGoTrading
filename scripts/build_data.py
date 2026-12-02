@@ -88,6 +88,18 @@ def section(name: str, fn, out_file: str | None = None):
         return None
 
 
+def remember(key: str, value):
+    """Store a good value in .cache so a later blocked run can reuse it."""
+    if value:
+        (CACHE / f"keep__{key}.json").write_text(json.dumps(clean(value)))
+    return value
+
+
+def recall(key: str):
+    p = CACHE / f"keep__{key}.json"
+    return json.loads(p.read_text()) if p.exists() else None
+
+
 def fnum(x):
     try:
         if isinstance(x, str):
@@ -139,9 +151,11 @@ def main():
         if DEMO:
             raise RuntimeError("demo")
         return S.nifty500_list(nse).to_dict("records")
-    uni = section("universe", get_universe)
+    uni = remember("universe", section("universe", get_universe)) or (None if DEMO else recall("universe"))
     if not uni:
         uni = fallback_rows()
+    elif not status["universe"]["ok"]:
+        status["universe"]["stale"] = True
     uni = [u for u in uni if isinstance(u.get("symbol"), str)]
     sector_of = {u["symbol"]: u["sector"] for u in uni}
     name_of = {u["symbol"]: u["name"] for u in uni}
@@ -149,8 +163,13 @@ def main():
     if DEMO:
         lots = {u["symbol"]: 500 for u in uni[:80]}
     else:
-        lots = section("fno_lots", lambda: S.fno_lots(nse)) or {}
-    bans = section("ban_list", lambda: [] if DEMO else S.ban_list(nse)) or []
+        lots = remember("lots", section("fno_lots", lambda: S.fno_lots(nse))) or recall("lots") or {}
+    bans = section("ban_list", lambda: [] if DEMO else S.ban_list(nse))
+    if bans is None:
+        bans = recall("bans") or []
+    else:
+        remember("bans", bans or ["__none__"])
+    bans = [b for b in bans if b != "__none__"]
 
     # ---------- live NSE snapshot (indices + Nifty 500 quotes)
     live = None
@@ -371,9 +390,10 @@ def main():
         for sym in ("NIFTY", "BANKNIFTY", "FINNIFTY"):
             try:
                 oc = S.option_chain(nse, sym)
-                out["chains"][sym] = summarise_chain(oc)
+                out["chains"][sym] = remember(f"chain_{sym}", summarise_chain(oc))
             except Exception as e:
-                out["chains"][sym] = {"error": str(e)[:120]}
+                old = recall(f"chain_{sym}")
+                out["chains"][sym] = dict(old, stale=True) if old else {"error": str(e)[:120]}
         try:
             bc, d = S.fo_bhavcopy(nse)
             fut = bc[bc.FinInstrmTp == "STF"].copy()
@@ -392,8 +412,13 @@ def main():
                 out["buildup"].append({"s": sym, "fut": A._r(p), "chg": A._r(pc), "oi": int(oi),
                                        "oi_chg": A._r(oic), "type": kind})
             out["buildup_date"] = d
+            remember("buildup", {"rows": out["buildup"], "date": d})
         except Exception as e:
-            out["buildup_error"] = str(e)[:120]
+            old = recall("buildup")
+            if old:
+                out["buildup"], out["buildup_date"], out["buildup_stale"] = old["rows"], old["date"], True
+            else:
+                out["buildup_error"] = str(e)[:120]
         return out
     section("fno", fno, "fno.json")
 
@@ -418,21 +443,26 @@ def main():
     def calendars():
         if DEMO:
             return {}
-        out = {}
-        try:
-            ev = nse.get("/api/event-calendar")
-            out["events"] = [{"s": e.get("symbol"), "co": e.get("company"), "purpose": e.get("purpose"),
-                              "desc": (e.get("bm_desc") or "")[:200], "date": e.get("date")} for e in ev][:400]
-        except Exception as e:
-            out["events_error"] = str(e)[:120]
-        try:
-            out["ipo_current"] = nse.get("/api/ipo-current-issue")
-        except Exception as e:
-            out["ipo_error"] = str(e)[:120]
-        try:
-            out["ipo_upcoming"] = nse.get("/api/all-upcoming-issues", {"category": "ipo"})
-        except Exception:
-            pass
+        out, errs = {}, {}
+        calls = {"events": ("/api/event-calendar", None), "ipo_current": ("/api/ipo-current-issue", None),
+                 "ipo_upcoming": ("/api/all-upcoming-issues", {"category": "ipo"})}
+        for key, (path, params) in calls.items():
+            try:
+                v = nse.get(path, params)
+                if key == "events":
+                    v = [{"s": e.get("symbol"), "co": e.get("company"), "purpose": e.get("purpose"),
+                          "desc": (e.get("bm_desc") or "")[:200], "date": e.get("date")} for e in v][:400]
+                out[key] = remember(f"cal_{key}", v) if v else v
+            except Exception as e:
+                errs[key] = str(e)[:120]
+                old = recall(f"cal_{key}")
+                if old is not None:
+                    out[key] = old
+                    out.setdefault("stale", []).append(key)
+        if not any(k in out for k in calls):
+            raise RuntimeError("; ".join(f"{k}: {v}" for k, v in errs.items()))
+        if errs:
+            out["errors"] = errs
         return out
     section("calendars", calendars, "calendar.json")
 
