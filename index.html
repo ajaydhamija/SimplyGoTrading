@@ -10,6 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/app.css">
 <script src="assets/vendor/lightweight-charts.standalone.production.js" defer></script>
+<script src="assets/vendor/supabase.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -25,6 +26,7 @@
     <a class="soc yt" href="http://www.youtube.com/@SimplyGoTrading" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="4" fill="#FF0033"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>YouTube</a>
     <a class="soc tg" href="https://t.me/mohalitrader" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#27A7E7"/><path d="M6.5 11.8l9.6-3.7c.5-.2.9.1.7.8l-1.6 7.6c-.1.5-.5.7-.9.4l-2.5-1.8-1.2 1.2c-.1.1-.3.2-.5.2l.2-2.6 4.6-4.2c.2-.2 0-.3-.3-.1l-5.7 3.6-2.4-.8c-.5-.2-.5-.5.2-.6z" fill="#fff"/></svg>Telegram</a>
     <span class="soc x" title="Coming soon" aria-disabled="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M20 4L4 20" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>X · soon</span>
+    <a class="soc acct" id="acct" href="#/login" hidden><span>Sign in</span></a>
     <a class="soc pnl" href="https://console.zerodha.com/verified/1987378c" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 1.8 3-.2.9 2.9 2.4 1.8-1 2.8 1 2.8-2.4 1.8-.9 2.9-3-.2L12 22l-2.4-1.8-3 .2-.9-2.9-2.4-1.8 1-2.8-1-2.8 2.4-1.8.9-2.9 3 .2z" fill="#2BC4A0"/><path d="M8 12.2l2.6 2.6L16.2 9" stroke="#0F1B2D" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Verified P&amp;L</a>
   </nav>
 </header>
@@ -44,6 +46,7 @@
   <a href="#/backtest">Backtests</a>
   <a href="#/learn">Playbooks</a>
   <a href="#/data">Data &amp; method</a>
+  <a href="#/pricing" class="plans-link">Plans</a>
 </nav>
 <main id="main" tabindex="-1"></main>
 <footer class="foot" id="disclosure">
@@ -53,6 +56,7 @@
     <span>X (Twitter): coming soon</span>
     <a href="https://console.zerodha.com/verified/1987378c" target="_blank" rel="noopener">Verified P&amp;L on Zerodha Console</a>
   </div>
+  <div class="foot-links" style="margin-top:.6rem"><a href="#/pricing">Plans</a><a href="#/terms">Terms</a><a href="#/privacy">Privacy</a><a href="#/refunds">Refunds &amp; cancellation</a><a href="#/contact">Contact</a></div>
   <h2>Disclosure</h2>
   <div class="disc">
     <p><b>Not investment advice.</b> SimplyGo Trading is not registered with SEBI as an Investment Adviser or a Research Analyst. Everything on this website, our YouTube channel and our Telegram group — scanners, signals, levels, scores, backtests, news and commentary — is for education and information only. Nothing here is a recommendation or an offer to buy or sell any security, derivative or commodity.</p>
@@ -62,7 +66,8 @@
     <p><b>Verified P&amp;L.</b> The Zerodha Console link shows the personal trading account of the person behind SimplyGo Trading, verified by the broker. It is shared for transparency, is not a track record of any advice or service, and your results will differ.</p>
     <p><b>Conflicts of interest.</b> We may hold, buy or sell positions in securities that appear on this site, in screens or in our content, before or after they appear. We are not paid by any company, broker or issuer mentioned here.</p>
     <p><b>Third-party content and trademarks.</b> News headlines link to their publishers, who own that content. NSE, Nifty, MCX, Zerodha, YouTube, Telegram and other names belong to their owners; no endorsement is implied. Charts use TradingView's open-source Lightweight Charts library.</p>
-    <p><b>Your data.</b> The trade journal is stored only in your own browser. This site uses no accounts, no ads and no tracking cookies.</p>
+    <p><b>Your data.</b> Accounts are optional. If you sign up we store your email, name, preferences and plan status; payments are handled by Razorpay, so we never see card or UPI details. Preferences are kept in a first-party cookie while you're signed in. The trade journal stays in your own browser. No ads and no tracking cookies. See the <a href="#/privacy">privacy policy</a>.</p>
+    <p><b>Paid plans.</b> A Pro subscription pays for software tools and data analytics — not for investment advice, tips or recommendations.</p>
     <p><b>No liability.</b> By using this website you agree that SimplyGo Trading and its creator are not liable for any loss or damage arising from its use.</p>
   </div>
 </footer>

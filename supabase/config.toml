@@ -1,0 +1,3 @@
+# Only the settings this project relies on.
+[functions.razorpay-webhook]
+verify_jwt = false

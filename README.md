@@ -15,6 +15,11 @@ analytics, OI build-up, FII/DII flows, heatmaps, a news feed, a commodity (MCX) 
 
 See **[DATA_SOURCES.md](DATA_SOURCES.md)** for the full data deep dive (endpoints, formulas, reliability).
 
+## Accounts and paid plans
+
+Sign-up, login, cookie-saved preferences and Pro plans (₹299/month, ₹2,999/year via Razorpay) are built in and
+switch on when the Supabase and Razorpay settings exist. See **[SETUP_ACCOUNTS.md](SETUP_ACCOUNTS.md)**.
+
 ## One-time setup
 
 1. **Settings → Pages → Build and deployment → Source: Deploy from a branch → `gh-pages` / root → Save.**

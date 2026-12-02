@@ -5,10 +5,23 @@ const main = $("#main");
 const cache = {};
 // Data lives on the gh-pages branch (published by GitHub Actions). If Pages is serving another
 // branch, fall back to reading the same files straight from gh-pages via raw.githubusercontent.com.
+// Paid-plan files live in a private Supabase bucket once accounts are switched on (site_config.premium).
 const RAW = "https://raw.githubusercontent.com/ajaydhamija/SimplyGoTrading/gh-pages/data/";
 let dataBase = null;
+let CFG = null;
+const PREMIUM_DATA = name => ["stocks", "fno", "backtest", "fundamentals"].includes(name) || (name.startsWith("ohlc/") && !name.startsWith("ohlc/C_"));
+const locked = () => CFG?.premium === "supabase";
+const canPremium = () => !locked() || Acct.paid;
 async function load(name) {
   if (cache[name]) return cache[name];
+  if (locked() && PREMIUM_DATA(name)) {
+    if (!Acct.paid || !Acct.sb) return null;
+    try {
+      const { data, error } = await Acct.sb.storage.from("premium").download(name + ".json");
+      if (error || !data) return null;
+      return (cache[name] = JSON.parse(await data.text()));
+    } catch (e) { return null; }
+  }
   const v = Math.floor(Date.now() / 300000);
   for (const base of dataBase ? [dataBase] : ["data/", RAW]) {
     try {
@@ -21,6 +34,8 @@ async function load(name) {
   }
   return null;
 }
+// Free stock list (heatmap, search, headers). Older builds only had the full file.
+const freeStocks = async () => (await load("stocks_free")) || (canPremium() ? await load("stocks") : null);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const n = (v, d = 2) => v == null || isNaN(v) ? "—" : Number(v).toLocaleString("en-IN", { maximumFractionDigits: d, minimumFractionDigits: d });
 const n0 = v => n(v, 0);
@@ -175,6 +190,12 @@ V.home = async () => {
   $("#v").append(table(mini, m.volume_shockers, { limit: 10 }));
   $("#glob").append(table([{ k: "name", h: "Index", l: 1 }, { k: "last", h: "Last", f: r => n(r.last) }, { k: "chg", h: "Chg", f: r => pct(r.chg) }], m.global));
   $("#com").append(table([{ k: "name", h: "Instrument", l: 1 }, { k: "last", h: "Last", f: r => n(r.last) }, { k: "chg", h: "Chg", f: r => pct(r.chg) }], m.commod));
+  if (Acct.user && (Prefs.get("watchlist") || []).length) {
+    const fs = await freeStocks();
+    const wl = (fs?.rows || []).filter(r => Prefs.get("watchlist").includes(r.s));
+    if (wl.length) { const box = document.createElement("section"); box.innerHTML = `<h2>My watchlist</h2>`; box.append(table([C.sym, C.ltp, C.chg, C.rv, C.deliv], wl, { sort: "chg" })); $(".tape").after(box); }
+  }
+  if (!canPremium()) { $("#smcq").innerHTML = paywallHTML("Today's stop-loss hunts and structure shifts", true); return; }
   const st = await load("stocks");
   if (st) {
     const hits = st.rows.filter(r => r.smc?.sweep || recent(r, "CHoCH", "bull", 1) || recent(r, "CHoCH", "bear", 1))
@@ -185,14 +206,15 @@ V.home = async () => {
 const pct0cr = v => v == null ? "—" : `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : ""}₹${n(v, 0)} Cr</span>`;
 
 V.heatmap = async sector => {
-  const st = await load("stocks"); if (!st) return noData();
+  const full = canPremium() ? await load("stocks") : null;
+  const st = full || await freeStocks(); if (!st) return noData();
   sector = sector ? decodeURIComponent(sector) : null;
-  const mode = store.get("heatmode", "all");
+  const mode = Prefs.get("heatUniverse") || "all";
   const rows = st.rows.filter(r => mode === "all" || r.fno);
   const size = r => Math.sqrt(r.ffmc || r.f?.mcap || 1e10);
   const color = c => { const a = Math.min(Math.abs(c || 0) / 3, 1); return c >= 0 ? `rgba(31,${150 + a * 40 | 0},${120 + a * 20 | 0},${0.3 + a * 0.65})` : `rgba(${190 + a * 40 | 0},60,85,${0.3 + a * 0.65})`; };
   const toggle = `<div class="tabs" role="group" aria-label="Universe">${[["all", "Nifty 500"], ["fno", "F&O stocks"]].map(([k, t]) => `<button aria-pressed="${mode === k}" data-m="${k}">${t}</button>`).join("")}</div>`;
-  const wire = () => main.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { store.set("heatmode", b.dataset.m); V.heatmap(sector ? encodeURIComponent(sector) : ""); });
+  const wire = () => main.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { Prefs.set({ heatUniverse: b.dataset.m }); V.heatmap(sector ? encodeURIComponent(sector) : ""); });
   const groups = {};
   rows.forEach(r => (groups[r.sec] ??= []).push(r));
   const secs = Object.entries(groups).map(([k, v]) => {
@@ -216,12 +238,15 @@ V.heatmap = async sector => {
     <div class="heat">${list.map(r => `<a class="cell" href="#/stock/${encodeURIComponent(r.s)}" style="flex-basis:${90 + 230 * size(r) / smax | 0}px;min-height:70px;background:${color(r.chg)}" title="${esc(r.n)}"><b>${esc(r.s)}</b><span>${n(r.ltp)}</span><span>${r.chg > 0 ? "+" : ""}${n(r.chg)}%</span></a>`).join("")}</div>
     <h2>Stocks in this sector</h2><div id="sect"></div>
     <p>${i > 0 ? `<a href="#/heatmap/${encodeURIComponent(secs[i - 1].k)}">Stronger: ${esc(secs[i - 1].k)}</a>` : ""}${i > 0 && i < secs.length - 1 ? " &nbsp;·&nbsp; " : ""}${i < secs.length - 1 ? `<a href="#/heatmap/${encodeURIComponent(secs[i + 1].k)}">Weaker: ${esc(secs[i + 1].k)}</a>` : ""}</p>`;
-  $("#sect").append(table([C.sym, C.ltp, C.chg, C.rv, C.rsi, C.st, C.smc, C.deliv], list, { sort: "chg" }));
+  $("#sect").append(table(full ? [C.sym, C.ltp, C.chg, C.rv, C.rsi, C.st, C.smc, C.deliv]
+    : [C.sym, C.ltp, C.chg, C.rv, C.deliv, { k: "from_high52", h: "From 52w high", f: r => pct(r.from_high52) }], list, { sort: "chg" }));
   wire();
 };
 
 V.screener = async (arg, groupsOnly) => {
+  if (gate(groupsOnly?.[0] === "Smart money" ? "The smart money scanner" : groupsOnly ? "Intraday levels" : "Screeners")) return;
   const st = await load("stocks"); if (!st) return noData();
+  if (!arg && Prefs.get("screen") && !groupsOnly) arg = Prefs.get("screen");
   const groups = groupsOnly || [...new Set(SCREENS.map(s => s.g))];
   const all = SCREENS.filter(s => groups.includes(s.g));
   let cur = all.find(s => s.id === arg) || all[0];
@@ -235,7 +260,7 @@ V.screener = async (arg, groupsOnly) => {
     <div class="screens" id="scr"></div>
     <h2 id="sh"></h2><p class="dim" id="btline"></p>
     <div class="filters" id="flt">
-      <label class="count"><input type="checkbox" id="fnoOnly"> F&amp;O only</label>
+      <label class="count"><input type="checkbox" id="fnoOnly" ${Prefs.get("fnoOnly") ? "checked" : ""}> F&amp;O only</label>
       <select id="fsec"><option value="">All sectors</option>${[...new Set(st.rows.map(r => r.sec))].sort().map(s => `<option>${esc(s)}</option>`).join("")}</select>
       <select id="ff">${FIELDS.map(f => `<option value="${f[0]}">${f[1]}</option>`).join("")}</select>
       <select id="fo"><option>&gt;</option><option>&lt;</option></select>
@@ -291,12 +316,21 @@ V.intraday = async a => { await V.screener(a, ["Intraday"]); };
 
 V.stock = async sym => {
   sym = decodeURIComponent(sym || "");
+  if (!canPremium()) {
+    const fs = await freeStocks(); const fr = fs?.rows.find(x => x.s === sym);
+    if (!fr) { main.innerHTML = `<h1>${esc(sym)}</h1><div class="empty">This symbol isn't in the Nifty 500 universe we track. Try the search box.</div>`; return; }
+    main.innerHTML = `<h1>${esc(fr.s)} <span class="dim" style="font-size:1rem;font-weight:400">${esc(fr.n)}</span> ${starBtn(fr.s)}</h1>
+      <div class="tape" style="padding-top:.2rem"><div><div class="big">${n(fr.ltp)}<small>${pct(fr.chg)}</small></div><div class="dim">${esc(fr.sec)}</div></div>
+      <div class="chips">${[["52-week range", `${n(fr.low52)} – ${n(fr.high52)}`], ["Relative volume", fr.rel_vol ? n(fr.rel_vol, 1) + "×" : "—"], ["Delivery", fr.deliv ? n(fr.deliv, 1) + "%" : "—"]].map(([k, v]) => `<div class="chip"><b>${k}</b><span>${v}</span></div>`).join("")}</div></div>
+      ${paywallHTML("The chart, smart-money read, levels, technicals and fundamentals for " + fr.s)}<div id="snews"></div>`;
+    wireStar(); newsFor(fr.s); return;
+  }
   const st = await load("stocks"); if (!st) return noData();
   const r = st.rows.find(x => x.s === sym);
   if (!r) { main.innerHTML = `<h1>${esc(sym)}</h1><div class="empty">This symbol isn't in the Nifty 500 universe we track. Try the search box.</div>`; return; }
   const o = await load("ohlc/" + r.file);
   const s = r.smc || {}, p = r.plan || {};
-  main.innerHTML = `<h1>${esc(r.s)} <span class="dim" style="font-size:1rem;font-weight:400">${esc(r.n)}</span></h1>
+  main.innerHTML = `<h1>${esc(r.s)} <span class="dim" style="font-size:1rem;font-weight:400">${esc(r.n)}</span> ${starBtn(r.s)}</h1>
   <div class="tape" style="padding-top:.2rem"><div><div class="big">${n(r.ltp)}<small>${pct(r.chg)}</small></div><div class="dim">${esc(r.sec)}${r.fno ? ` · F&amp;O lot ${r.lot}` : ""}${r.ban ? " · in F&amp;O ban" : ""}</div></div>
   <div class="chips">${[["RSI", n(r.rsi, 1)], ["Supertrend", r.st_dir === 1 ? "Buy" : "Sell"], ["SMC trend", s.trend], ["SMC score", s.smc_score], ["Quality", r.quality ?? "—"], ["Valuation", r.valuation ?? "—"], ["Delivery", r.deliv ? n(r.deliv, 1) + "%" : "—"], ["1Y", r.r1y != null ? n(r.r1y) + "%" : "—"]].map(([k, v]) => `<div class="chip"><b>${k}</b><span>${esc(v)}</span></div>`).join("")}</div></div>
   <div class="tabs" role="group" aria-label="Chart overlays">${[["smc", "SMC zones"], ["cpr", "CPR & pivots"], ["none", "Clean"]].map(([k, t], i) => `<button data-o="${k}" aria-pressed="${i === 0}">${t}</button>`).join("")}
@@ -326,7 +360,7 @@ V.stock = async sym => {
       ["Net margin", n(r.f?.margin, 1) + "%"], ["Revenue growth", n(r.f?.rev_growth, 1) + "%"], ["Earnings growth", n(r.f?.eps_growth, 1) + "%"], ["Dividend yield", n(r.f?.div_yield) + "%"], ["Graham value", n(r.graham) + (r.graham_upside != null ? ` (${n(r.graham_upside)}%)` : "")], ["P/E vs sector", r.pe_vs_sector ? n(r.pe_vs_sector) + "×" : "—"]].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl></div>
   </div><div id="snews"></div>`;
   drawChart(o, s, p);
-  newsFor(r.s);
+  wireStar(); newsFor(r.s);
 };
 function drawChart(o, s, p) {
   if (!o || !window.LightweightCharts) { $("#chart").innerHTML = `<div class="empty">Chart data isn't available yet.</div>`; return; }
@@ -360,6 +394,7 @@ function drawChart(o, s, p) {
 const nextLabel = p => p.levels_date ? `the session after ${p.levels_date}` : "next session";
 
 V.fno = async tab => {
+  if (gate("F&O analytics")) return;
   const f = await load("fno"); if (!f) return noData();
   tab = tab || "chain";
   main.innerHTML = `<h1>F&amp;O</h1><div class="tabs" role="group">${[["chain", "Option chain"], ["buildup", "OI build-up"], ["ban", "Ban list"], ["lots", "Lot sizes"]].map(([k, t]) => `<button data-t="${k}" aria-pressed="${k === tab}">${t}</button>`).join("")}</div><div id="fb"></div>`;
@@ -627,6 +662,7 @@ const spark = (curve, w = 640, h = 160) => {
   <div class="breadth-legend" style="max-width:${w}px"><span>${esc(curve[0][0])}</span><span>${n(ys[ys.length - 1], 1)}R</span><span>${esc(curve[curve.length - 1][0])}</span></div>`;
 };
 V.backtest = async id => {
+  if (gate("Backtests")) return;
   const bt = await load("backtest"); if (!bt) return noData();
   const name = k => SCREENS.find(s => s.id === k)?.t || k;
   if (id && bt.results[id]) {
@@ -652,8 +688,311 @@ V.backtest = async id => {
 
 function noData() { main.innerHTML = `<h1>No data yet</h1><div class="empty">The data files haven't been built. Run the "Update market data" workflow in GitHub Actions, or locally: <code>python scripts/build_data.py</code></div>`; }
 
+/* ---------------------------------------------------------------- preferences (cookie) */
+// Preferences live in a first-party cookie once you're signed in, and are mirrored to your
+// Supabase profile so they follow you to other devices. Signed-out visitors get defaults.
+const Prefs = (() => {
+  const NAME = "sgt_prefs";
+  const PATH = location.pathname.replace(/[^/]*$/, "") || "/";
+  const DEFAULTS = { home: "", heatUniverse: "all", fnoOnly: false, screen: "", watchlist: [] };
+  let mem = { ...DEFAULTS };
+  const readCookie = () => {
+    const m = document.cookie.split("; ").find(c => c.startsWith(NAME + "="));
+    if (!m) return null;
+    try { return JSON.parse(decodeURIComponent(m.slice(NAME.length + 1))); } catch { return null; }
+  };
+  const writeCookie = v => {
+    const secure = location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${NAME}=${encodeURIComponent(JSON.stringify(v))}; Max-Age=31536000; Path=${PATH}; SameSite=Lax${secure}`;
+  };
+  const clearCookie = () => { document.cookie = `${NAME}=; Max-Age=0; Path=${PATH}; SameSite=Lax`; };
+  let saveTimer = null;
+  return {
+    get: k => mem[k] ?? DEFAULTS[k],
+    all: () => ({ ...mem }),
+    /** Called on sign-in: server copy wins, then whatever the cookie had fills the gaps. */
+    adopt(serverPrefs) { mem = { ...DEFAULTS, ...(readCookie() || {}), ...(serverPrefs || {}) }; writeCookie(mem); },
+    loadCookie() { const c = readCookie(); if (c) mem = { ...DEFAULTS, ...c }; return !!c; },
+    set(patch) {
+      mem = { ...mem, ...patch };
+      if (!Acct.user) return;                       // only persisted for signed-in users
+      writeCookie(mem);
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => Acct.sb?.from("profiles").update({ prefs: mem, updated_at: new Date().toISOString() }).eq("id", Acct.user.id).then(() => {}), 600);
+    },
+    reset() { mem = { ...DEFAULTS }; clearCookie(); },
+  };
+})();
+
+/* ---------------------------------------------------------------- accounts & plan */
+const Acct = {
+  sb: null, user: null, sub: null, profile: null, paid: false, ready: false,
+  enabled: () => !!(CFG?.supabase_url && CFG?.supabase_anon_key && window.supabase),
+  payments: () => !!CFG?.razorpay_key_id,
+  async init() {
+    if (!this.enabled()) { this.ready = true; this.renderBadge(); return; }
+    this.sb = window.supabase.createClient(CFG.supabase_url, CFG.supabase_anon_key, {
+      auth: { flowType: "pkce", persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    });
+    this.sb.auth.onAuthStateChange(async (evt, session) => {
+      if (evt === "PASSWORD_RECOVERY") { location.hash = "#/reset"; }
+      if (evt === "SIGNED_IN" || evt === "SIGNED_OUT" || evt === "USER_UPDATED") {
+        const before = this.paid;
+        await this.refresh(session);
+        if (this.ready && before !== this.paid) { for (const k in cache) delete cache[k]; lastRoute = ""; route(); }
+      }
+    });
+    const { data } = await this.sb.auth.getSession();
+    await this.refresh(data.session);
+    // Clean ?code=… left by email confirmation / password-reset links
+    if (/[?&](code|error)=/.test(location.search)) history.replaceState(null, "", location.pathname + location.hash);
+    this.ready = true;
+  },
+  async refresh(session) {
+    this.user = session?.user || null;
+    this.sub = null; this.profile = null; this.paid = false;
+    if (this.user) {
+      const [p, s] = await Promise.all([
+        this.sb.from("profiles").select("*").eq("id", this.user.id).maybeSingle(),
+        this.sb.from("subscriptions").select("*").eq("user_id", this.user.id).maybeSingle(),
+      ]);
+      this.profile = p.data || null; this.sub = s.data || null;
+      this.paid = !!(this.sub && ["active", "cancelled"].includes(this.sub.status) && new Date(this.sub.current_end) > new Date());
+      Prefs.adopt(this.profile?.prefs);
+    } else {
+      Prefs.reset();
+    }
+    this.renderBadge();
+  },
+  renderBadge() {
+    const el = $("#acct"); if (!el) return;
+    if (!this.enabled()) { el.hidden = true; return; }
+    el.hidden = false;
+    if (this.user) {
+      el.href = "#/account";
+      el.innerHTML = `<b class="av">${esc((this.profile?.full_name || this.user.email || "?").trim()[0].toUpperCase())}</b><span>${this.paid ? "Pro" : "Account"}</span>`;
+      el.classList.toggle("pro", this.paid);
+    } else { el.href = "#/login"; el.innerHTML = `<span>Sign in</span>`; el.classList.remove("pro"); }
+  },
+  async call(fn, body) {
+    const { data, error } = await this.sb.functions.invoke(fn, { body });
+    if (error) {
+      let msg = error.message;
+      try { msg = (await error.context.json()).error || msg; } catch { }
+      throw new Error(msg);
+    }
+    return data;
+  },
+};
+
+const PRO_FEATURES = ["40+ screeners with custom filters and CSV download", "Smart-money scanner: BOS/CHoCH, order blocks, FVGs, stop-loss hunts",
+  "Intraday levels: CPR, pivots, Camarilla, opening-range breakouts", "F&O: option-chain PCR, max pain, OI walls, OI build-up",
+  "Stock pages with SMC chart zones, technicals and fundamentals", "Backtests for every screen"];
+const FREE_FEATURES = ["Market today, sector heatmap, gainers and losers", "News and NSE filings", "Commodities scanner", "FII/DII flows, IPO scorecard, results calendar, insider filings", "Trade journal"];
+
+function paywallHTML(what, compact) {
+  const p = CFG || {};
+  return `<div class="paywall${compact ? " compact" : ""}"><h2>${esc(what)} ${compact ? "is" : "are"} part of SimplyGo Pro</h2>
+    ${compact ? "" : `<ul>${PRO_FEATURES.map(f => `<li>${esc(f)}</li>`).join("")}</ul>`}
+    <p>₹${n0(p.price_monthly || 299)} a month or ₹${n0(p.price_yearly || 2999)} a year.</p>
+    <p class="row"><a class="btn primary" href="#/pricing">See plans</a>${Acct.user ? "" : ` <a class="btn" href="#/login">Sign in</a>`}</p></div>`;
+}
+/** Renders the paywall in place of a premium page. Returns true when the page should stop. */
+function gate(what) {
+  if (canPremium()) return false;
+  main.innerHTML = `<h1>${esc(what)}</h1>${paywallHTML(what, false)}`;
+  return true;
+}
+const starBtn = sym => !Acct.enabled() ? "" : `<button class="star" data-star="${esc(sym)}" aria-pressed="${(Prefs.get("watchlist") || []).includes(sym)}">${(Prefs.get("watchlist") || []).includes(sym) ? "★ In watchlist" : "☆ Add to watchlist"}</button>`;
+function wireStar() {
+  main.querySelectorAll("[data-star]").forEach(b => b.onclick = () => {
+    if (!Acct.user) { location.hash = "#/login"; return; }
+    const s = b.dataset.star, wl = new Set(Prefs.get("watchlist") || []);
+    wl.has(s) ? wl.delete(s) : wl.add(s);
+    Prefs.set({ watchlist: [...wl] });
+    b.setAttribute("aria-pressed", wl.has(s)); b.textContent = wl.has(s) ? "★ In watchlist" : "☆ Add to watchlist";
+  });
+}
+const notReady = () => { main.innerHTML = `<h1>Accounts are coming soon</h1><div class="empty">Sign-up isn't switched on yet. Everything on the site is free to use in the meantime.</div>`; };
+const fmtDate = iso => iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : "—";
+
+V.login = async mode => {
+  if (!Acct.enabled()) return notReady();
+  if (Acct.user) { location.hash = "#/account"; return; }
+  mode = mode === "signup" ? "signup" : mode === "forgot" ? "forgot" : "signin";
+  const titles = { signin: "Sign in", signup: "Create your account", forgot: "Reset your password" };
+  main.innerHTML = `<div class="authbox"><h1>${titles[mode]}</h1>
+    <form id="af" class="authform" novalidate>
+      ${mode === "signup" ? `<label>Name<input class="field" name="name" autocomplete="name" required></label>` : ""}
+      <label>Email<input class="field" name="email" type="email" autocomplete="email" required></label>
+      ${mode !== "forgot" ? `<label>Password<input class="field" name="password" type="password" minlength="8" autocomplete="${mode === "signup" ? "new-password" : "current-password"}" required></label>` : ""}
+      ${mode === "signup" ? `<p class="dim small">At least 8 characters. By creating an account you agree to the <a href="#/terms">terms</a> and <a href="#/privacy">privacy policy</a>.</p>` : ""}
+      <button class="btn primary" type="submit">${mode === "signin" ? "Sign in" : mode === "signup" ? "Create account" : "Email me a reset link"}</button>
+      <p id="amsg" role="status" class="small"></p>
+    </form>
+    <p class="small">${mode === "signin" ? `New here? <a href="#/login/signup">Create an account</a> · <a href="#/login/forgot">Forgot password?</a>` : `Already have an account? <a href="#/login">Sign in</a>`}</p></div>`;
+  const msg = (t, ok) => { const m = $("#amsg"); m.textContent = t; m.className = "small " + (ok ? "up" : "down"); };
+  $("#af").onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    if (!/^\S+@\S+\.\S+$/.test(f.email || "")) return msg("Enter a valid email address.");
+    if (mode !== "forgot" && (f.password || "").length < 8) return msg("Passwords need at least 8 characters.");
+    const btn = e.target.querySelector("button"); btn.disabled = true;
+    const home = location.origin + location.pathname;
+    try {
+      if (mode === "signin") {
+        const { error } = await Acct.sb.auth.signInWithPassword({ email: f.email, password: f.password });
+        if (error) throw error;
+        location.hash = sessionStorageGet("after_login") || (Prefs.get("home") ? "#/" + Prefs.get("home") : "#/");
+      } else if (mode === "signup") {
+        const { data, error } = await Acct.sb.auth.signUp({ email: f.email, password: f.password, options: { data: { full_name: f.name }, emailRedirectTo: home } });
+        if (error) throw error;
+        if (data.session) { location.hash = "#/account"; } else { msg("Check your inbox — we've sent a link to confirm your email.", true); }
+      } else {
+        const { error } = await Acct.sb.auth.resetPasswordForEmail(f.email, { redirectTo: home });
+        if (error) throw error;
+        msg("If that email has an account, a reset link is on its way.", true);
+      }
+    } catch (err) { msg(err.message || "Something went wrong. Try again."); }
+    btn.disabled = false;
+  };
+};
+const sessionStorageGet = k => { try { const v = sessionStorage.getItem(k); sessionStorage.removeItem(k); return v; } catch { return null; } };
+
+V.reset = async () => {
+  if (!Acct.enabled()) return notReady();
+  if (!Acct.user) { main.innerHTML = `<h1>Reset link expired</h1><div class="empty">Open the latest reset email again, or <a href="#/login/forgot">request a new link</a>.</div>`; return; }
+  main.innerHTML = `<div class="authbox"><h1>Choose a new password</h1><form id="rf" class="authform"><label>New password<input class="field" name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+    <button class="btn primary">Save password</button><p id="amsg" role="status" class="small"></p></form></div>`;
+  $("#rf").onsubmit = async e => {
+    e.preventDefault(); const pw = new FormData(e.target).get("password");
+    if (pw.length < 8) { $("#amsg").textContent = "Passwords need at least 8 characters."; return; }
+    const { error } = await Acct.sb.auth.updateUser({ password: pw });
+    $("#amsg").textContent = error ? error.message : "Password saved. You're signed in.";
+    $("#amsg").className = "small " + (error ? "down" : "up");
+  };
+};
+
+V.pricing = async () => {
+  const p = CFG || {}, m = p.price_monthly || 299, y = p.price_yearly || 2999, save = m * 12 - y;
+  main.innerHTML = `<h1>Plans</h1><p class="lede">Market basics stay free. Pro unlocks the scanners and analytics.</p>
+  <div class="plans">
+    <div class="plan"><h2>Free</h2><div class="price">₹0</div><ul>${FREE_FEATURES.map(f => `<li>${esc(f)}</li>`).join("")}</ul>
+      ${Acct.enabled() && !Acct.user ? `<a class="btn" href="#/login/signup">Create a free account</a>` : ""}</div>
+    <div class="plan"><h2>Pro monthly</h2><div class="price">₹${n0(m)}<small> / month</small></div><ul><li>Everything in Free</li>${PRO_FEATURES.map(f => `<li>${esc(f)}</li>`).join("")}</ul>
+      <button class="btn primary" data-plan="monthly">Subscribe monthly</button></div>
+    <div class="plan best"><h2>Pro yearly</h2><div class="price">₹${n0(y)}<small> / year</small></div><p class="up">Save ₹${n0(save)} — about ${Math.round(save / m)} months free</p><ul><li>Everything in Pro monthly</li></ul>
+      <button class="btn primary" data-plan="yearly">Subscribe yearly</button></div>
+  </div>
+  <p id="pmsg" role="status"></p>
+  <p class="dim small">Prices in Indian rupees. Plans renew automatically until you cancel; cancelling stops the next renewal and you keep access until the end of the period you've paid for. Payments are processed by Razorpay (UPI, cards, net banking); we never see your card or UPI details. See <a href="#/refunds">refunds &amp; cancellation</a> and <a href="#/terms">terms</a>.</p>`;
+  const msg = (t, ok) => { $("#pmsg").textContent = t; $("#pmsg").className = ok ? "up" : "down"; };
+  main.querySelectorAll("[data-plan]").forEach(b => {
+    if (!Acct.enabled() || !Acct.payments()) { b.disabled = true; b.textContent = "Coming soon"; return; }
+    if (Acct.paid) { b.disabled = true; b.textContent = Acct.sub?.plan === b.dataset.plan ? "Your current plan" : "Already on Pro"; return; }
+    b.onclick = async () => {
+      if (!Acct.user) { try { sessionStorage.setItem("after_login", "#/pricing"); } catch { } location.hash = "#/login/signup"; return; }
+      b.disabled = true; msg("Opening secure checkout…", true);
+      try {
+        await loadScript("https://checkout.razorpay.com/v1/checkout.js");
+        const s = await Acct.call("create-subscription", { plan: b.dataset.plan });
+        const rzp = new window.Razorpay({
+          key: s.key_id, subscription_id: s.subscription_id, name: "SimplyGo Trading",
+          description: b.dataset.plan === "yearly" ? "Pro — yearly" : "Pro — monthly",
+          prefill: { email: s.email, name: s.name, contact: s.phone }, theme: { color: "#F2A93B" },
+          handler: async resp => {
+            msg("Payment received — switching on your plan…", true);
+            try { await Acct.call("verify-payment", resp); await Acct.refresh((await Acct.sb.auth.getSession()).data.session); for (const k in cache) delete cache[k]; location.hash = "#/account"; }
+            catch (err) { msg(err.message + " If money was debited, your plan will switch on within a few minutes."); }
+          },
+          modal: { ondismiss: () => { b.disabled = false; msg("Checkout closed. You haven't been charged."); } },
+        });
+        rzp.on("payment.failed", r => { b.disabled = false; msg(`Payment failed: ${r.error?.description || "try another method"}.`); });
+        rzp.open();
+      } catch (err) { b.disabled = false; msg(err.message); }
+    };
+  });
+};
+const loadScript = src => new Promise((ok, bad) => { if ([...document.scripts].some(s => s.src === src)) return ok(); const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("Couldn't reach Razorpay. Check your connection and try again.")); document.head.append(s); });
+
+V.account = async () => {
+  if (!Acct.enabled()) return notReady();
+  if (!Acct.user) { location.hash = "#/login"; return; }
+  const s = Acct.sub, pr = Prefs.all();
+  const status = !s || s.status === "none" || s.status === "created" ? `You're on the free plan. <a href="#/pricing">See Pro plans</a>`
+    : s.status === "active" && !s.cancel_at_period_end ? `<b class="up">Pro ${esc(s.plan)}</b> — renews on ${fmtDate(s.current_end)}.`
+    : Acct.paid ? `<b>Pro ${esc(s.plan)}</b> — renewal cancelled. You have access until ${fmtDate(s.current_end)}.`
+    : s.status === "halted" ? `<b class="down">Your renewal payment failed.</b> Razorpay will retry; Pro features are paused until it succeeds. You can also <a href="#/pricing">subscribe again</a>.`
+    : `Your Pro plan ended on ${fmtDate(s.current_end)}. <a href="#/pricing">Renew</a>`;
+  const screens = SCREENS.map(x => `<option value="${x.id}" ${pr.screen === x.id ? "selected" : ""}>${esc(x.g)}: ${esc(x.t)}</option>`).join("");
+  const homes = [["", "Market today"], ["heatmap", "Heatmap"], ["screener", "Screeners"], ["smc", "Smart money"], ["fno", "F&O"], ["news", "News"], ["commodities", "Commodities"]];
+  main.innerHTML = `<h1>Your account</h1>
+  <div class="grid2"><div>
+    <h2>Plan</h2><p>${status}</p>
+    ${s && s.status === "active" && !s.cancel_at_period_end ? `<button class="btn" id="cancel">Cancel auto-renewal</button> <span id="cmsg" class="small" role="status"></span>` : ""}
+    <h2>Profile</h2>
+    <form id="pf" class="authform"><label>Email<input class="field" value="${esc(Acct.user.email)}" disabled></label>
+      <label>Name<input class="field" name="full_name" value="${esc(Acct.profile?.full_name || "")}" autocomplete="name"></label>
+      <label>Mobile (pre-fills checkout)<input class="field" name="phone" value="${esc(Acct.profile?.phone || "")}" autocomplete="tel" inputmode="tel"></label>
+      <button class="btn">Save profile</button> <span id="pmsg2" class="small" role="status"></span></form>
+    <h2>Payments</h2><div id="pays"></div>
+    <p><button class="btn" id="out">Sign out</button></p>
+  </div><div>
+    <h2>Preferences</h2><p class="dim small">Saved in a cookie on this browser and in your account, so they follow you to other devices.</p>
+    <form id="prf" class="authform">
+      <label>Open the site on<select class="field" name="home">${homes.map(([v, l]) => `<option value="${v}" ${pr.home === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label>Heatmap shows<select class="field" name="heatUniverse"><option value="all" ${pr.heatUniverse !== "fno" ? "selected" : ""}>Nifty 500</option><option value="fno" ${pr.heatUniverse === "fno" ? "selected" : ""}>F&amp;O stocks</option></select></label>
+      <label>Screeners open on<select class="field" name="screen"><option value="">First screen in the list</option>${screens}</select></label>
+      <label class="check"><input type="checkbox" name="fnoOnly" ${pr.fnoOnly ? "checked" : ""}> Show only F&amp;O stocks in screeners</label>
+      <div><b class="small">Watchlist</b><div id="wl" class="small">${(pr.watchlist || []).length ? pr.watchlist.map(x => `<button type="button" class="tag g" data-rm="${esc(x)}" title="Remove">${esc(x)} ✕</button>`).join(" ") : `<span class="dim">Add stocks with the ☆ button on any stock page.</span>`}</div></div>
+      <button class="btn primary">Save preferences</button> <span id="prmsg" class="small" role="status"></span>
+    </form></div></div>`;
+  $("#out").onclick = async () => { await Acct.sb.auth.signOut(); location.hash = "#/"; };
+  $("#pf").onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    const { error } = await Acct.sb.from("profiles").update({ full_name: f.full_name, phone: f.phone, updated_at: new Date().toISOString() }).eq("id", Acct.user.id);
+    $("#pmsg2").textContent = error ? error.message : "Saved."; if (!error) { Acct.profile = { ...Acct.profile, ...f }; Acct.renderBadge(); } };
+  $("#prf").onsubmit = e => { e.preventDefault(); const f = new FormData(e.target);
+    Prefs.set({ home: f.get("home"), heatUniverse: f.get("heatUniverse"), screen: f.get("screen"), fnoOnly: f.get("fnoOnly") === "on" });
+    $("#prmsg").textContent = "Saved."; };
+  $("#wl").onclick = e => { const x = e.target.dataset?.rm; if (!x) return; Prefs.set({ watchlist: Prefs.get("watchlist").filter(s => s !== x) }); e.target.remove(); };
+  const c = $("#cancel");
+  if (c) c.onclick = async () => {
+    if (!c.dataset.sure) { c.dataset.sure = 1; c.textContent = "Yes, cancel renewal"; $("#cmsg").textContent = `You'll keep Pro until ${fmtDate(s.current_end)}.`; return; }
+    c.disabled = true;
+    try { await Acct.call("cancel-subscription", {}); await Acct.refresh((await Acct.sb.auth.getSession()).data.session); V.account(); }
+    catch (err) { $("#cmsg").textContent = err.message; c.disabled = false; }
+  };
+  const { data: pays } = await Acct.sb.from("payments").select("id, amount_paise, status, created_at").order("created_at", { ascending: false }).limit(24);
+  $("#pays").append(table([{ k: "created_at", h: "Date", l: 1, f: r => fmtDate(r.created_at) }, { k: "amount_paise", h: "Amount", f: r => r.amount_paise ? "₹" + n(r.amount_paise / 100) : "—" }, { k: "status", h: "Status", l: 1 }, { k: "id", h: "Payment ID", l: 1, f: r => `<span class="dim">${esc(r.id)}</span>` }],
+    pays || [], { empty: "No payments yet." }));
+};
+
+/* ---------------------------------------------------------------- policies (required by Razorpay) */
+const contactLine = () => `Telegram <a href="https://t.me/mohalitrader" target="_blank" rel="noopener">t.me/mohalitrader</a>${CFG?.support_email ? `, or email <a href="mailto:${esc(CFG.support_email)}">${esc(CFG.support_email)}</a>` : ""}`;
+const policy = (title, body) => { main.innerHTML = `<div class="prose"><h1>${title}</h1><p class="dim">Last updated 2 December 2026</p>${body}</div>`; };
+V.terms = () => policy("Terms of use", `
+  <h2>The service</h2><p>SimplyGo Trading provides software tools and data analytics for Indian markets: screeners, charts, levels, backtests and news. It is an information and education service. We are not registered with SEBI as an Investment Adviser or Research Analyst and we do not give personalised advice or buy/sell recommendations. You alone decide what to trade.</p>
+  <h2>Accounts</h2><p>Keep your password private; an account is for one person. We may suspend accounts that share access, scrape the site or abuse the service.</p>
+  <h2>Subscriptions</h2><p>Pro plans are billed in advance, monthly or yearly, through Razorpay and renew automatically until cancelled. You can cancel at any time from your account page; access continues until the end of the paid period. Prices can change with at least 15 days' notice and apply from your next renewal.</p>
+  <h2>Data</h2><p>Data comes from public sources and may be delayed, incomplete or wrong. Features may change or be unavailable at times, for example when a source stops responding.</p>
+  <h2>Liability</h2><p>To the extent the law allows, we are not liable for trading losses or indirect damages arising from use of the service. Our total liability is limited to the fees you paid in the previous three months.</p>
+  <h2>Law</h2><p>These terms are governed by the laws of India, and courts at Mohali, Punjab have jurisdiction.</p>
+  <h2>Contact</h2><p>${contactLine()}.</p>`);
+V.privacy = () => policy("Privacy policy", `
+  <h2>What we collect</h2><ul><li>Account details: email, name and (optionally) mobile number.</li><li>Your saved preferences and watchlist.</li><li>Subscription and payment status from Razorpay: plan, dates, payment IDs and amounts. Card, UPI and bank details go directly to Razorpay and never reach us.</li></ul>
+  <h2>Cookies and storage</h2><ul><li><b>sgt_prefs</b> — a first-party cookie that stores your preferences while you're signed in (one year; removed when you sign out).</li><li>Your sign-in session is kept in your browser's local storage by Supabase, our login provider.</li><li>The trade journal is stored only in your browser.</li><li>We use no advertising or analytics trackers.</li></ul>
+  <h2>Who processes it</h2><p>Supabase (accounts and database), Razorpay (payments) and GitHub Pages (hosting). We don't sell or share your data with anyone else.</p>
+  <h2>Your choices</h2><p>You can edit your profile and preferences on the account page. To delete your account and data, contact us: ${contactLine()}.</p>`);
+V.refunds = () => policy("Refunds &amp; cancellation", `
+  <ul><li>You can cancel auto-renewal at any time from your account page. You keep Pro until the end of the period you've paid for, and you won't be charged again.</li>
+  <li>Payments for a period that has already started are not refundable, except as below.</li>
+  <li>If you were charged twice, charged after cancelling, or couldn't access Pro because of a fault on our side, contact us within 7 days of the charge and we will refund it in full. Approved refunds go back to your original payment method through Razorpay, usually within 5–7 working days.</li>
+  <li>To request a refund: ${contactLine()}, with your payment ID from the account page.</li></ul>`);
+V.contact = () => policy("Contact", `<p>Questions, billing help or feedback: ${contactLine()}.</p>
+  <p>Videos and market walkthroughs: <a href="http://www.youtube.com/@SimplyGoTrading" target="_blank" rel="noopener">YouTube @SimplyGoTrading</a>.</p>`);
+
 /* ---------------------------------------------------------------- router */
-const routes = { "": V.home, heatmap: V.heatmap, screener: V.screener, smc: V.smc, intraday: V.intraday, stock: V.stock, fno: V.fno, fiidii: V.fiidii, calendar: V.calendar, insider: V.insider, journal: V.journal, learn: V.learn, data: V.data, news: V.news, commodities: V.commodities, commodity: V.commodity, backtest: V.backtest };
+const routes = { "": V.home, heatmap: V.heatmap, screener: V.screener, smc: V.smc, intraday: V.intraday, stock: V.stock, fno: V.fno, fiidii: V.fiidii, calendar: V.calendar, insider: V.insider, journal: V.journal, learn: V.learn, data: V.data, news: V.news, commodities: V.commodities, commodity: V.commodity, backtest: V.backtest, login: V.login, reset: V.reset, pricing: V.pricing, account: V.account, terms: V.terms, privacy: V.privacy, refunds: V.refunds, contact: V.contact };
 let lastRoute = "";
 async function route() {
   const [, page = "", arg] = location.hash.replace(/^#/, "").split("/");
@@ -667,9 +1006,12 @@ async function route() {
 }
 window.addEventListener("hashchange", route);
 (async () => {
-  const [meta, st] = await Promise.all([load("meta"), load("stocks")]);
+  CFG = await load("site_config");
+  await Acct.init().catch(e => console.warn("accounts unavailable", e));
+  const [meta, st] = await Promise.all([load("meta"), freeStocks()]);
   $("#stamp").textContent = meta ? `Updated ${meta.updated.replace("T", " ")} IST${meta.market_live ? " · market open" : ""}` : "No data yet";
   if (st) $("#symlist").innerHTML = st.rows.map(r => `<option value="${esc(r.s)}">${esc(r.n)}</option>`).join("");
+  if (!location.hash && Acct.user && Prefs.get("home")) location.replace("#/" + Prefs.get("home"));
   $("#searchForm").onsubmit = e => { e.preventDefault(); const v = $("#q").value.trim().toUpperCase(); if (v) location.hash = "#/stock/" + encodeURIComponent(v); $("#q").value = ""; };
   route();
 })();

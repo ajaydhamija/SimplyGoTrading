@@ -54,6 +54,18 @@ jobs:
           cp -r index.html assets data _site/
           touch _site/.nojekyll
 
+      # Paid data -> private Supabase bucket (only when the secrets below exist; otherwise all stays free)
+      - name: Lock premium data
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RAZORPAY_KEY_ID: ${{ vars.RAZORPAY_KEY_ID }}
+          PRICE_MONTHLY: ${{ vars.PRICE_MONTHLY }}
+          PRICE_YEARLY: ${{ vars.PRICE_YEARLY }}
+          SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
+        run: python scripts/publish_premium.py _site
+
       # Publishes to the gh-pages branch as a single commit (no history bloat)
       - name: Publish to gh-pages
         uses: peaceiris/actions-gh-pages@v4

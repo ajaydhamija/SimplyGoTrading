@@ -301,8 +301,14 @@ def main():
     status["analytics"] = {"ok": bool(rows), "stocks": len(rows)}
     if rows:
         save("stocks.json", {"updated": NOW_IST.isoformat(timespec="minutes"), "rows": rows})
+        # Free subset for the heatmap, search box and stock headers (no signals or levels)
+        keep = ("s", "n", "sec", "ltp", "chg", "prev", "fno", "ffmc", "rel_vol", "deliv", "from_high52", "high52", "low52", "date")
+        save("stocks_free.json", {"updated": NOW_IST.isoformat(timespec="minutes"),
+                                  "rows": [dict({k: r.get(k) for k in keep}, mcap=(r.get("f") or {}).get("mcap")) for r in rows]})
     elif load_cache("stocks.json"):
         (DATA / "stocks.json").write_text(json.dumps(load_cache("stocks.json")))
+        if load_cache("stocks_free.json"):
+            (DATA / "stocks_free.json").write_text(json.dumps(load_cache("stocks_free.json")))
         status["analytics"]["stale"] = True
 
     # ---------- market overview
