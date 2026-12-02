@@ -70,6 +70,20 @@ publishes the site plus data to the `gh-pages` branch. The browser only reads st
 * **Fundamentals** — quality score /100 (ROE ≥ 15, D/E < 0.5, margin ≥ 10, revenue and EPS growth ≥ 10,
   current ratio ≥ 1.5, positive FCF); valuation verdict from Graham number, P/E vs sector median and PEG.
 
+## 3b. News, commodities, backtests
+
+* **News** — RSS headlines (ET Markets, ET Stocks, Moneycontrol, Mint, Business Standard, CNBC, ET Commodities,
+  SEBI, RBI, NSE circulars) plus NSE `/api/corporate-announcements`. Only title, link, source and time are
+  stored. Headlines are tagged with NSE symbols they mention and given a keyword tone (+/−).
+* **Commodities** — Yahoo futures `GC=F SI=F CL=F BZ=F NG=F HG=F ALI=F PL=F`, `BTC-USD ETH-USD`, `USDINR=X`.
+  Same technical/SMC/CPR engine as stocks, daily and 15-minute. ₹ parity = futures × USD/INR × unit factor
+  (gold/10 g, silver/kg, copper/kg, aluminium/kg, crude/bbl, gas/mmBtu), before duty and GST.
+* **Backtests** (`scripts/backtest.py`) — every screen that can be expressed on daily bars is replayed over
+  3 years of data per stock with a no-look-ahead SMC engine. Entry next open, structure or 1.5×ATR stop,
+  2R target, 10-day time exit, 0.1% costs, one trade per stock at a time. On a random-walk control
+  universe every strategy comes out near 0R, which is the check that no future data leaks into signals.
+  ORB and quality-value playbooks are not backtested (no free multi-year intraday or point-in-time fundamentals).
+
 ## 4. How the reference sites compare
 
 | Feature | Stockezee | BluDragon | SimplyGo Trading |
@@ -83,7 +97,10 @@ publishes the site plus data to the `gh-pages` branch. The browser only reads st
 | Fundamentals, quality, valuation | ✓ | — | ✓ |
 | Results / IPO calendar | ✓ | — | ✓ |
 | Trade journal | ✓ | ✓ | ✓ (browser-local, CSV import/export) |
-| News, jobs, commodity simulators, TradingView indicators, AI analysis | partly | ✓ | not yet — see roadmap in README |
+| News feed | — | ✓ | ✓ RSS + NSE filings, tagged by stock |
+| Commodity scanner | gold/silver prices | MCX indicators | ✓ SMC/SL-hunt/CPR on 10 commodities + crypto |
+| Strategy backtests | — | trading experiments | ✓ 13 screens, no look-ahead |
+| Jobs, simulators, AI analysis | partly | ✓ | not planned |
 
 ## 5. Going real-time (paid / account-based)
 

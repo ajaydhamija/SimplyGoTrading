@@ -153,7 +153,9 @@ V.home = async () => {
     </div>
   </div>
   <div class="grid2"><div><h2>Top gainers</h2><div id="g"></div></div><div><h2>Top losers</h2><div id="l"></div></div></div>
-  <div class="grid2"><div><h2>Volume shockers</h2><div id="v"></div></div><div><h2>Smart-money triggers today</h2><div id="smcq"></div></div></div>`;
+  <div class="grid2"><div><h2>Volume shockers</h2><div id="v"></div></div><div><h2>Smart-money triggers today</h2><div id="smcq"></div></div></div>
+  <h2>Latest headlines</h2><div id="hn"></div><p><a href="#/news">All news</a></p>`;
+  load("news").then(d => { if (d && $("#hn")) $("#hn").innerHTML = newsList(d.items.filter(i => i.cat === "Markets").slice(0, 8)); });
   const mx = Math.max(...m.sectors.map(s => Math.abs(s.chg || 0)), 0.5);
   $("#secbars").innerHTML = m.sectors.map(s => `<div style="display:grid;grid-template-columns:1fr 90px 60px;gap:.6rem;align-items:center;font-size:.86rem;margin:2px 0">
     <span>${esc(s.name)}</span><span style="height:8px;background:var(--panel);position:relative;border-radius:4px"><i style="position:absolute;${s.chg >= 0 ? "left:50%" : `right:50%`};width:${Math.abs(s.chg) / mx * 50}%;height:100%;background:${s.chg >= 0 ? "var(--up)" : "var(--down)"};border-radius:4px"></i></span><span style="text-align:right">${pct(s.chg)}</span></div>`).join("");
@@ -202,7 +204,7 @@ V.screener = async (arg, groupsOnly) => {
   main.innerHTML = `<h1>${title}</h1><p class="lede">${lede}</p>
     ${groups.length > 1 ? `<div class="tabs" role="group" aria-label="Screen family">${groups.map(g => `<button data-g="${g}" aria-pressed="${g === grp}">${g}</button>`).join("")}</div>` : ""}
     <div class="screens" id="scr"></div>
-    <h2 id="sh"></h2>
+    <h2 id="sh"></h2><p class="dim" id="btline"></p>
     <div class="filters" id="flt">
       <label class="count"><input type="checkbox" id="fnoOnly"> F&amp;O only</label>
       <select id="fsec"><option value="">All sectors</option>${[...new Set(st.rows.map(r => r.sec))].sort().map(s => `<option>${esc(s)}</option>`).join("")}</select>
@@ -216,6 +218,9 @@ V.screener = async (arg, groupsOnly) => {
   let extra = [];
   const run = () => {
     $("#sh").textContent = cur.t;
+    load("backtest").then(bt => { const b = bt?.results?.[cur.id]; const el = $("#btline"); if (!el) return;
+      el.innerHTML = b?.trades ? `Backtest (${esc(b.first)} → ${esc(b.last)}): ${b.trades} trades, ${b.win_rate}% winners, average ${b.avg_r > 0 ? "+" : ""}${b.avg_r}R per trade, profit factor ${b.profit_factor ?? "—"}. <a href="#/backtest/${cur.id}">See the details</a>`
+        : bt?.not_testable?.[cur.id] ? `Not backtested: ${esc(bt.not_testable[cur.id])}` : ""; });
     const fno = $("#fnoOnly").checked, sec = $("#fsec").value;
     const rows = st.rows.filter(r => { try { return cur.f(r); } catch { return false; } })
       .filter(r => (!fno || r.fno) && (!sec || r.sec === sec))
@@ -290,10 +295,15 @@ V.stock = async sym => {
       <dt>Candles</dt><dd>${(r.patterns || []).map(x => tag(x, bullPats.includes(x) ? "b" : bearPats.includes(x) ? "s" : "")).join("") || "—"}</dd></dl></div>
     <div><h2>Fundamentals</h2><dl class="kv">${[["Market cap", cr(r.f?.mcap)], ["P/E", n(r.f?.pe, 1)], ["P/B", n(r.f?.pb, 1)], ["PEG", n(r.f?.peg)], ["ROE", n(r.f?.roe, 1) + "%"], ["Debt / equity", r.f?.de != null ? n(r.f.de / 100) : "—"],
       ["Net margin", n(r.f?.margin, 1) + "%"], ["Revenue growth", n(r.f?.rev_growth, 1) + "%"], ["Earnings growth", n(r.f?.eps_growth, 1) + "%"], ["Dividend yield", n(r.f?.div_yield) + "%"], ["Graham value", n(r.graham) + (r.graham_upside != null ? ` (${n(r.graham_upside)}%)` : "")], ["P/E vs sector", r.pe_vs_sector ? n(r.pe_vs_sector) + "×" : "—"]].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl></div>
-  </div>`;
+  </div><div id="snews"></div>`;
+  drawChart(o, s, p);
+  newsFor(r.s);
+};
+function drawChart(o, s, p) {
   if (!o || !window.LightweightCharts) { $("#chart").innerHTML = `<div class="empty">Chart data isn't available yet.</div>`; return; }
+  const prec = o.bars.length && o.bars[o.bars.length - 1][4] < 20 ? 4 : 2;
   const ch = LightweightCharts.createChart($("#chart"), { layout: { background: { color: "#152740" }, textColor: "#93A7C4", fontFamily: "IBM Plex Sans" }, grid: { vertLines: { color: "#1f3452" }, horzLines: { color: "#1f3452" } }, rightPriceScale: { borderColor: "#28405F" }, timeScale: { borderColor: "#28405F" }, autoSize: true });
-  const cs = ch.addCandlestickSeries({ upColor: "#2BC4A0", downColor: "#F0607A", borderVisible: false, wickUpColor: "#2BC4A0", wickDownColor: "#F0607A" });
+  const cs = ch.addCandlestickSeries({ priceFormat: { type: "price", precision: prec, minMove: 1 / 10 ** prec }, upColor: "#2BC4A0", downColor: "#F0607A", borderVisible: false, wickUpColor: "#2BC4A0", wickDownColor: "#F0607A" });
   cs.setData(o.bars.map(b => ({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4] })));
   const vs = ch.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "v" });
   ch.priceScale("v").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
@@ -317,7 +327,7 @@ V.stock = async sym => {
   draw("smc");
   main.querySelectorAll("[data-o]").forEach(b => b.onclick = () => { main.querySelectorAll("[data-o]").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(b.dataset.o); });
   ch.timeScale().fitContent();
-};
+}
 const nextLabel = p => p.levels_date ? `the session after ${p.levels_date}` : "next session";
 
 V.fno = async tab => {
@@ -440,7 +450,11 @@ V.data = async () => {
   ["Results / board meetings, IPOs", "NSE /api/event-calendar, /api/ipo-current-issue, /api/all-upcoming-issues", "Daily"],
   ["Insider trades (SEBI PIT)", "NSE /api/corporates-pit", "Daily"],
   ["Fundamentals (P/E, ROE, debt, growth…)", "Yahoo Finance .info, ~150 stocks per run, 7-day cache", "Weekly per stock"],
-  ["Global indices, commodities, currency", "Yahoo Finance (^GSPC, GC=F, USDINR=X …)", "Every run"]];
+  ["Global indices, commodities, currency", "Yahoo Finance (^GSPC, GC=F, USDINR=X …)", "Every run"],
+  ["Commodity scanner (MCX proxies)", "Yahoo futures GC=F SI=F CL=F BZ=F NG=F HG=F ALI=F PL=F, BTC/ETH, daily + 15-min", "Every run"],
+  ["News headlines", "RSS: Economic Times, Moneycontrol, Mint, Business Standard, CNBC, SEBI, RBI, NSE circulars", "Every run"],
+  ["Corporate announcements", "NSE /api/corporate-announcements", "Every run"],
+  ["Backtests", "Computed from the daily OHLCV above (3 years)", "Once a day"]];
   main.innerHTML = `<div class="prose"><h1>Data &amp; method</h1><p class="lede">Everything here is built from free public sources by a GitHub Actions job — no server, no paid feed. Last build: ${esc(meta?.updated || "not yet")} IST.</p>
   <div id="src"></div><h2>Status of the last build</h2><div id="stt"></div>
   <h2>Upgrading to real-time</h2><ul><li>GitHub Actions can run at most every 5 minutes and is often delayed; this site refreshes roughly every 15 minutes during market hours.</li>
@@ -451,16 +465,126 @@ V.data = async () => {
   $("#stt").append(table([{ k: "k", h: "Section", l: 1 }, { k: "ok", h: "Result", l: 1, f: r => r.ok ? tag("OK", "b") : tag(r.stale ? "Failed — showing last good copy" : "Failed", "s") }, { k: "secs", h: "Seconds" }, { k: "error", h: "Detail", l: 1, f: r => `<span class="dim">${esc(r.error || r.stocks || (r.refreshed != null ? `${r.refreshed} refreshed, ${r.pending} pending` : ""))}</span>` }], st));
 };
 
+
+/* ---------------------------------------------------------------- news */
+const ago = iso => { if (!iso) return ""; const m = (Date.now() - new Date(iso)) / 60000; return m < 60 ? `${Math.max(1, m | 0)} min ago` : m < 1440 ? `${m / 60 | 0} h ago` : new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" }); };
+const toneTag = v => v > 0 ? tag("Positive tone", "b") : v < 0 ? tag("Negative tone", "s") : "";
+const newsList = items => items.length ? `<ul style="list-style:none;padding:0;margin:0">${items.map(i => `<li style="padding:.55rem 0;border-bottom:1px solid var(--line)">
+  <a href="${esc(i.url)}" target="_blank" rel="noopener" style="color:var(--text);text-decoration:none;font-weight:500">${esc(i.title)}</a>
+  <div class="dim" style="font-size:.82rem">${esc(i.src)} · ${ago(i.t)} ${toneTag(i.tone)} ${(i.syms || []).map(s => `<a class="tag g" style="text-decoration:none" href="#/stock/${encodeURIComponent(s)}">${esc(s)}</a>`).join("")}</div></li>`).join("")}</ul>`
+  : `<div class="empty">No headlines in this section right now.</div>`;
+const annList = rows => rows.length ? `<ul style="list-style:none;padding:0;margin:0">${rows.map(a => `<li style="padding:.55rem 0;border-bottom:1px solid var(--line)">
+  ${a.s ? `<a class="tag g" style="text-decoration:none" href="#/stock/${encodeURIComponent(a.s)}">${esc(a.s)}</a> ` : ""}<b>${esc(a.subject)}</b>
+  <div class="dim" style="font-size:.85rem">${esc(a.text)}</div><div class="dim" style="font-size:.8rem">${esc(a.t)}${a.url ? ` · <a href="${esc(a.url)}" target="_blank" rel="noopener">Filing (PDF)</a>` : ""}</div></li>`).join("")}</ul>`
+  : `<div class="empty">No corporate announcements loaded.</div>`;
+
+V.news = async tab => {
+  const d = await load("news"); if (!d) return noData();
+  tab = tab || "All";
+  const cats = ["All", "Markets", "Global", "Commodities", "Regulators", "Announcements"];
+  main.innerHTML = `<h1>News</h1><p class="lede">Headlines from Economic Times, Moneycontrol, Mint, Business Standard, CNBC, SEBI, RBI and NSE, refreshed with every data build. Tone is a simple keyword read, not a verdict.</p>
+  <div class="tabs" role="group">${cats.map(c => `<button data-c="${c}" aria-pressed="${c === tab}">${c}</button>`).join("")}</div>
+  <div class="filters"><input id="nq" class="field" style="max-width:320px" placeholder="Filter by word or symbol" aria-label="Filter headlines"><label class="count"><input type="checkbox" id="ntag"> Only headlines that mention a stock</label></div><div id="nl"></div>`;
+  const draw = () => {
+    const q = $("#nq").value.trim().toLowerCase(), only = $("#ntag").checked;
+    if (tab === "Announcements") { $("#nl").innerHTML = annList((d.announcements || []).filter(a => !q || `${a.s} ${a.subject} ${a.text}`.toLowerCase().includes(q))); return; }
+    $("#nl").innerHTML = newsList(d.items.filter(i => (tab === "All" || i.cat === tab) && (!only || i.syms?.length) && (!q || (i.title + " " + (i.syms || []).join(" ")).toLowerCase().includes(q))).slice(0, 150));
+  };
+  main.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { tab = b.dataset.c; main.querySelectorAll("[data-c]").forEach(x => x.setAttribute("aria-pressed", x === b)); location.replace("#/news/" + tab); draw(); });
+  $("#nq").oninput = draw; $("#ntag").onchange = draw; draw();
+};
+async function newsFor(sym) {
+  const d = await load("news"); const el = $("#snews"); if (!d || !el) return;
+  const items = d.items.filter(i => i.syms?.includes(sym)).slice(0, 12);
+  const ann = (d.announcements || []).filter(a => a.s === sym).slice(0, 8);
+  if (!items.length && !ann.length) return;
+  el.innerHTML = `<div class="grid2">${items.length ? `<div><h2>In the news</h2>${newsList(items)}</div>` : ""}${ann.length ? `<div><h2>Exchange filings</h2>${annList(ann)}</div>` : ""}</div>`;
+}
+
+/* ---------------------------------------------------------------- commodities */
+const CSCREENS = [
+  ["all", "All", () => true], ["sweep", "SL hunt (daily)", r => r.smc?.sweep], ["isweep", "SL hunt (15-min)", r => r.ismc?.sweep],
+  ["choch", "CHoCH last 5 days", r => r.smc?.last_event === "CHoCH" && r.smc.last_event_bars_ago <= 5],
+  ["ob", "At an order block", r => r.smc?.in_bull_ob || r.smc?.in_bear_ob], ["ncpr", "Narrow CPR", r => r.plan?.narrow_cpr],
+  ["st", "Supertrend flip", r => r.st_flip], ["rsi", "RSI extreme", r => r.rsi < 30 || r.rsi > 70]];
+V.commodities = async () => {
+  const d = await load("commodities"); if (!d) return noData();
+  let cur = CSCREENS[0];
+  main.innerHTML = `<h1>Commodities</h1><p class="lede">MCX tracks international futures converted at USD/INR (${n(d.usdinr, 3)}). The ₹ column is that parity price before import duty, GST and MCX's contract premium, so MCX quotes for gold and silver run a few percent higher. MCX trades Mon–Fri, 9:00 am to 11:30 pm IST.</p>
+  <div class="tabs" role="group">${CSCREENS.map((s, i) => `<button data-k="${s[0]}" aria-pressed="${i === 0}">${s[1]}</button>`).join("")}</div><div id="cl"></div>`;
+  const draw = () => $("#cl").replaceChildren(table([
+    { k: "n", h: "Commodity", l: 1, f: r => `<a href="#/commodity/${encodeURIComponent(r.s)}">${esc(r.n)}</a>` },
+    { k: "ltp", h: "Futures ($)", f: r => n(r.ltp, r.ltp < 20 ? 4 : 2) }, { k: "inr", h: "₹ parity", f: r => r.inr == null ? "—" : `${n0(r.inr)} <span class="dim">${esc(r.unit)}</span>` },
+    { k: "chg", h: "Chg %", f: r => pct(r.chg) }, C.rsi, C.st,
+    { k: "tr", h: "Structure", l: 1, v: r => r.smc?.trend, f: r => tag(r.smc?.trend || "—", r.smc?.trend === "bullish" ? "b" : r.smc?.trend === "bearish" ? "s" : "") + (r.smc?.last_event && r.smc.last_event_bars_ago <= 5 ? tag(`${r.smc.last_event} ${r.smc.last_event_bars_ago}d ago`, "g") : "") },
+    { k: "sw", h: "SL hunt", l: 1, v: r => r.smc?.sweep?.dir, f: r => [r.smc?.sweep && tag("Daily " + (r.smc.sweep.dir > 0 ? "bullish" : "bearish"), r.smc.sweep.dir > 0 ? "b" : "s"), r.ismc?.sweep && tag("15-min " + (r.ismc.sweep.dir > 0 ? "bullish" : "bearish"), r.ismc.sweep.dir > 0 ? "b" : "s")].filter(Boolean).join("") || "—" },
+    C.smc, { k: "cw", h: "CPR width %", v: r => r.plan?.cpr_width_pct, f: r => n(r.plan?.cpr_width_pct, 3) }],
+    d.rows.filter(r => { try { return cur[2](r); } catch { return false; } }), { sort: "chg", empty: "No commodity matches this screen today." }));
+  main.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { cur = CSCREENS.find(s => s[0] === b.dataset.k); main.querySelectorAll("[data-k]").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(); });
+  draw();
+};
+V.commodity = async tk => {
+  tk = decodeURIComponent(tk || "");
+  const d = await load("commodities"); const r = d?.rows.find(x => x.s === tk);
+  if (!r) { main.innerHTML = `<div class="empty">Unknown commodity.</div>`; return; }
+  const o = await load("ohlc/" + r.file); const s = r.smc || {}, p = r.plan || {}; const dp = r.ltp < 20 ? 4 : 2;
+  main.innerHTML = `<h1>${esc(r.n)} <span class="dim" style="font-size:1rem;font-weight:400">${esc(r.s)}</span></h1>
+  <div class="tape" style="padding-top:.2rem"><div><div class="big">${n(r.ltp, dp)}<small>${pct(r.chg)}</small></div><div class="dim">${r.inr != null ? `≈ ₹${n0(r.inr)} ${esc(r.unit)} (parity)` : ""}</div></div>
+  <div class="chips">${[["RSI", n(r.rsi, 1)], ["Supertrend", r.st_dir === 1 ? "Buy" : "Sell"], ["Daily structure", s.trend], ["15-min structure", r.ismc?.trend || "—"], ["SMC score", s.smc_score], ["ATR %", n(r.atr_pct)]].map(([k, v]) => `<div class="chip"><b>${k}</b><span>${esc(v)}</span></div>`).join("")}</div></div>
+  <div class="tabs" role="group">${[["smc", "SMC zones"], ["cpr", "CPR & pivots"], ["none", "Clean"]].map(([k, t], i) => `<button data-o="${k}" aria-pressed="${i === 0}">${t}</button>`).join("")}</div>
+  <div class="chart" id="chart" role="img" aria-label="Daily candlestick chart"></div>
+  <div class="grid2"><div><h2>Smart money read</h2><dl class="kv">
+    <dt>Structure</dt><dd>${esc(s.trend)} — last ${esc(s.last_event || "—")} ${s.last_event_dir ? `at ${n(s.last_event_level, dp)}, ${s.last_event_bars_ago} bars ago` : ""}</dd>
+    <dt>Stop-loss hunt</dt><dd>${s.sweep ? `${esc(s.sweep.label)} at ${n(s.sweep.level, dp)}` : "None on the last 3 bars"}${r.ismc?.sweep ? `<br>15-min: ${esc(r.ismc.sweep.label)}` : ""}</dd>
+    <dt>Demand OB</dt><dd>${s.bull_ob ? `${n(s.bull_ob.bot, dp)} – ${n(s.bull_ob.top, dp)}` : "—"}</dd><dt>Supply OB</dt><dd>${s.bear_ob ? `${n(s.bear_ob.bot, dp)} – ${n(s.bear_ob.top, dp)}` : "—"}</dd>
+    <dt>Equal highs / lows</dt><dd>${n(s.eqh, dp)} / ${n(s.eql, dp)}</dd><dt>Range position</dt><dd>${s.range_pos}% (${esc(s.zone)})</dd></dl></div>
+  <div><h2>Levels for the next session</h2><div class="levels">${[["R2", p.r2], ["R1", p.r1], ["TC", p.tc], ["Pivot", p.pivot], ["BC", p.bc], ["S1", p.s1], ["S2", p.s2], ["PDH", p.pdh], ["PDL", p.pdl], ["Cam H4", p.cam_h4], ["Cam L4", p.cam_l4]].map(([k, v]) => `<div><b>${k}</b>${n(v, dp)}</div>`).join("")}</div>
+  <p class="dim">Levels in futures dollars from ${esc(p.levels_date)}. Multiply by USD/INR (and the unit factor) for an MCX estimate.</p></div></div>`;
+  drawChart(o, s, p);
+};
+
+/* ---------------------------------------------------------------- backtests */
+const spark = (curve, w = 640, h = 160) => {
+  if (!curve?.length) return "";
+  const ys = curve.map(c => c[1]), mn = Math.min(0, ...ys), mx = Math.max(0, ...ys), sy = v => h - 10 - (v - mn) / ((mx - mn) || 1) * (h - 20);
+  const pts = ys.map((v, i) => `${(i / Math.max(1, ys.length - 1) * w).toFixed(1)},${sy(v).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;max-width:${w}px;height:auto" role="img" aria-label="Cumulative R curve"><line x1="0" x2="${w}" y1="${sy(0)}" y2="${sy(0)}" stroke="#28405F"/><polyline fill="none" stroke="${ys[ys.length - 1] >= 0 ? "#2BC4A0" : "#F0607A"}" stroke-width="2" points="${pts}"/></svg>
+  <div class="breadth-legend" style="max-width:${w}px"><span>${esc(curve[0][0])}</span><span>${n(ys[ys.length - 1], 1)}R</span><span>${esc(curve[curve.length - 1][0])}</span></div>`;
+};
+V.backtest = async id => {
+  const bt = await load("backtest"); if (!bt) return noData();
+  const name = k => SCREENS.find(s => s.id === k)?.t || k;
+  if (id && bt.results[id]) {
+    const b = bt.results[id];
+    main.innerHTML = `<p><a href="#/backtest">All backtests</a></p><h1>${esc(name(id))}</h1><p class="lede">${esc(SCREENS.find(s => s.id === id)?.d || "")}</p>
+    <div class="chips">${[["Trades", b.trades], ["Winners", b.win_rate + "%"], ["Average per trade", (b.avg_r > 0 ? "+" : "") + b.avg_r + "R"], ["Profit factor", b.profit_factor ?? "—"], ["Average win / loss", `${b.avg_win}R / ${b.avg_loss}R`], ["Hit target / stop", `${b.targets}% / ${b.stops}%`], ["Average hold", b.avg_bars + " days"]].map(([k, v]) => `<div class="chip"><b>${k}</b><span>${esc(v)}</span></div>`).join("")}</div>
+    <h2>Cumulative R, all trades in exit order</h2>${spark(b.curve)}
+    <h2>Most recent trades</h2><div id="bt"></div><p><a href="#/screener/${id}">Open this screen</a></p>`;
+    $("#bt").append(table([{ k: "s", h: "Symbol", l: 1, f: r => link(r.s) }, { k: "in", h: "Entry date", l: 1 }, { k: "entry", h: "Entry", f: r => n(r.entry) }, { k: "out", h: "Exit date", l: 1 }, { k: "exit", h: "Exit", f: r => n(r.exit) }, { k: "why", h: "Exit reason", l: 1 }, { k: "r", h: "Result", f: r => `<span class="${r.r > 0 ? "up" : "down"}">${r.r > 0 ? "+" : ""}${n(r.r)}R</span>` }], b.recent));
+    return;
+  }
+  const rows = Object.entries(bt.results).filter(([, v]) => v.trades).map(([k, v]) => ({ k, ...v }));
+  main.innerHTML = `<h1>Backtests</h1><p class="lede">Each screen replayed day by day on ${bt.stocks} stocks over about two years, using only data available on the signal day. Run ${esc((bt.updated || "").replace("T", " "))} IST.</p>
+  <p>Rules: enter at the ${esc(bt.rules.entry)}; stop at ${esc(bt.rules.stop)}; target ${esc(bt.rules.target)}; exit after ${bt.rules.max_hold} days if neither is hit; ${esc(bt.rules.cost)} costs. One open trade per stock. <b>R</b> is profit measured in units of the initial risk, so +0.2R means the average trade made a fifth of what it risked.</p>
+  <div id="btt"></div>
+  <h2>What these numbers can't tell you</h2><ul class="prose"><li>The universe is today's Nifty 500, so companies that fell out of the index are missing (survivorship bias) — real results are usually worse.</li>
+  <li>Opening gaps, slippage beyond 0.1% and position limits aren't modelled.</li><li>Two years is one market regime. Treat a positive average R as a reason to study a setup, not to trade it blindly.</li>
+  ${Object.entries(bt.not_testable || {}).map(([k, v]) => `<li><b>${esc(name(k))}</b> isn't backtested: ${esc(v)}</li>`).join("")}</ul>`;
+  $("#btt").append(table([{ k: "k", h: "Screen", l: 1, v: r => name(r.k), f: r => `<a href="#/backtest/${r.k}">${esc(name(r.k))}</a>` }, { k: "trades", h: "Trades" }, { k: "win_rate", h: "Winners %", f: r => n(r.win_rate, 1) },
+    { k: "avg_r", h: "Avg R", f: r => `<span class="${r.avg_r > 0 ? "up" : "down"}">${r.avg_r > 0 ? "+" : ""}${n(r.avg_r, 3)}</span>` }, { k: "profit_factor", h: "Profit factor", f: r => n(r.profit_factor) },
+    { k: "total_r", h: "Total R", f: r => n(r.total_r, 1) }, { k: "avg_bars", h: "Avg days held", f: r => n(r.avg_bars, 1) }, { k: "targets", h: "Hit target %", f: r => n(r.targets, 1) }], rows, { sort: "avg_r" }));
+};
+
 function noData() { main.innerHTML = `<h1>No data yet</h1><div class="empty">The data files haven't been built. Run the "Update market data" workflow in GitHub Actions, or locally: <code>python scripts/build_data.py</code></div>`; }
 
 /* ---------------------------------------------------------------- router */
-const routes = { "": V.home, heatmap: V.heatmap, screener: V.screener, smc: V.smc, intraday: V.intraday, stock: V.stock, fno: V.fno, fiidii: V.fiidii, calendar: V.calendar, insider: V.insider, journal: V.journal, learn: V.learn, data: V.data };
+const routes = { "": V.home, heatmap: V.heatmap, screener: V.screener, smc: V.smc, intraday: V.intraday, stock: V.stock, fno: V.fno, fiidii: V.fiidii, calendar: V.calendar, insider: V.insider, journal: V.journal, learn: V.learn, data: V.data, news: V.news, commodities: V.commodities, commodity: V.commodity, backtest: V.backtest };
 let lastRoute = "";
 async function route() {
   const [, page = "", arg] = location.hash.replace(/^#/, "").split("/");
-  const key = page + "/" + (["screener", "smc", "intraday"].includes(page) ? "" : arg || "");
+  const key = page + "/" + (["screener", "smc", "intraday", "news"].includes(page) ? "" : arg || "");
   document.querySelectorAll(".side a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#/" + page));
-  if (key === lastRoute && ["screener", "smc", "intraday"].includes(page)) return;
+  if (key === lastRoute && ["screener", "smc", "intraday", "news"].includes(page)) return;
   lastRoute = key;
   main.innerHTML = `<p class="dim">Loading…</p>`;
   await (routes[page] || V.home)(arg);

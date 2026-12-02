@@ -169,7 +169,7 @@ def main():
     # ---------- OHLC
     tickers = [u["symbol"] + ".NS" for u in uni]
     def daily():
-        fr = demo_frames(uni) if DEMO else S.yahoo_daily(tickers)
+        fr = demo_frames(uni) if DEMO else S.yahoo_daily(tickers, period="3y")
         if not fr:
             raise RuntimeError("no daily OHLC downloaded")
         return fr
@@ -441,15 +441,110 @@ def main():
             return {"rows": []}
         to = NOW_IST
         fr = to - timedelta(days=30)
-        d = nse.get("/api/corporates-pit", {"index": "equities", "from_date": f"{fr:%d-%m-%Y}", "to_date": f"{to:%d-%m-%Y}"})
+        tries = [{"index": "equities"},
+                 {"index": "equities", "from_date": f"{fr:%d-%m-%Y}", "to_date": f"{to:%d-%m-%Y}"}]
+        raw, seen_keys = [], None
+        for params in tries:
+            d = nse.get("/api/corporates-pit", params)
+            raw = d if isinstance(d, list) else (d.get("data") or d.get("acqNameList") or [])
+            seen_keys = list(d.keys())[:6] if isinstance(d, dict) else "list"
+            if raw:
+                break
+        if not raw:
+            raise RuntimeError(f"corporates-pit returned no rows (keys: {seen_keys})")
         rows_ = []
-        for r in d.get("data", [])[:600]:
+        for r in raw[:600]:
             rows_.append({"s": r.get("symbol"), "who": r.get("acqName"), "cat": r.get("personCategory"),
-                          "type": r.get("tdpTransactionType"), "mode": r.get("acqMode"),
+                          "type": r.get("tdpTransactionType") or r.get("acqMode"), "mode": r.get("acqMode"),
                           "qty": fnum(r.get("secAcq")), "val": fnum(r.get("secVal")),
                           "date": r.get("acqfromDt") or r.get("date"), "intim": r.get("intimDt")})
         return {"rows": rows_}
     section("insider", insider, "insider.json")
+
+    # ---------- news (RSS headlines + NSE corporate announcements)
+    def news():
+        import news as NW
+        if DEMO:
+            items = [{"cat": "Markets", "src": "Demo", "title": f"{u['name']} shares rise after quarterly results",
+                      "url": "https://example.com", "t": NOW_IST.isoformat(timespec="minutes"), "tone": 1} for u in uni[:12]]
+            health = {"demo": len(items)}
+        else:
+            items, health = NW.fetch_feeds(nse.s)
+        NW.tag_symbols(items, uni)
+        ann = []
+        if not DEMO:
+            try:
+                ann = NW.announcements(nse)
+            except Exception as e:
+                health["NSE announcements"] = f"error: {str(e)[:60]}"
+        if not items and not ann:
+            raise RuntimeError("no news fetched")
+        status.setdefault("news_feeds", {"ok": True, "detail": health})
+        return {"items": items[:400], "announcements": ann, "feeds": health}
+    section("news", news, "news.json")
+
+    # ---------- commodities (international futures as MCX proxies) + crypto
+    COMMOD = {"GC=F": ("Gold", "₹/10 g", lambda p, fx: p * fx / 31.1035 * 10),
+              "SI=F": ("Silver", "₹/kg", lambda p, fx: p * fx / 31.1035 * 1000),
+              "CL=F": ("Crude oil (WTI)", "₹/bbl", lambda p, fx: p * fx),
+              "BZ=F": ("Brent crude", "₹/bbl", lambda p, fx: p * fx),
+              "NG=F": ("Natural gas", "₹/mmBtu", lambda p, fx: p * fx),
+              "HG=F": ("Copper", "₹/kg", lambda p, fx: p * fx * 2.20462),
+              "ALI=F": ("Aluminium", "₹/kg", lambda p, fx: p * fx / 1000),
+              "PL=F": ("Platinum", "₹/10 g", lambda p, fx: p * fx / 31.1035 * 10),
+              "BTC-USD": ("Bitcoin", "₹", lambda p, fx: p * fx),
+              "ETH-USD": ("Ethereum", "₹", lambda p, fx: p * fx),
+              "USDINR=X": ("USD/INR", "₹", lambda p, fx: p)}
+    def commodities():
+        if DEMO:
+            cf = demo_frames([{"symbol": k} for k in COMMOD])
+            cf = {k.replace(".NS", ""): v for k, v in cf.items()}
+            ci = {}
+        else:
+            cf = S.yahoo_daily(list(COMMOD), period="2y")
+            ci = S.yahoo_intraday(list(COMMOD), interval="15m", period="5d")
+        if not cf:
+            raise RuntimeError("no commodity data")
+        fx = float(cf["USDINR=X"].Close.iloc[-1]) if "USDINR=X" in cf else None
+        out = []
+        for tk, (name, unit, conv) in COMMOD.items():
+            df = cf.get(tk)
+            if df is None or len(df) < 60:
+                continue
+            ltp, prev = float(df.Close.iloc[-1]), float(df.Close.iloc[-2])
+            row = {"s": tk, "n": name, "unit": unit, "ltp": A._r(ltp), "chg": A._r((ltp / prev - 1) * 100),
+                   "inr": A._r(conv(ltp, fx), 0) if fx else None, "file": "C_" + safe_file(tk),
+                   "date": str(df.index[-1].date())}
+            row.update(A.technicals(df))
+            row["patterns"] = A.candle_patterns(df)
+            row["plan"] = A.intraday_plan(df, -1)
+            row["smc"] = A.smc(df)
+            it = ci.get(tk)
+            if it is not None and len(it) > 30:
+                ism = A.smc(it, n=2, lookback=160)
+                row["ismc"] = {k: ism.get(k) for k in ("trend", "last_event", "last_event_dir", "sweep",
+                                                      "smc_score", "in_bull_ob", "in_bear_ob", "zone")} if ism else None
+            out.append(row)
+            bars = df.iloc[-160:]
+            (DATA / "ohlc" / f"{row['file']}.json").write_text(json.dumps(clean({
+                "s": tk, "bars": [[str(i.date()), A._r(r.Open, 4), A._r(r.High, 4), A._r(r.Low, 4), A._r(r.Close, 4), int(r.Volume or 0)]
+                                  for i, r in bars.iterrows()], "smc": row["smc"], "plan": row["plan"]}), separators=(",", ":")))
+        return {"rows": out, "usdinr": A._r(fx, 3) if fx else None}
+    section("commodities", commodities, "commodities.json")
+
+    # ---------- backtests (heavy: once every ~20 hours)
+    def backtests():
+        import backtest as BT
+        prev = load_cache("backtest.json")
+        if prev and not DEMO:
+            age = (NOW_IST - datetime.fromisoformat(prev["updated"])).total_seconds() / 3600
+            if age < 20:
+                status["backtest_skip"] = {"ok": True, "detail": f"reused, {age:.1f} h old"}
+                return prev
+        res = BT.run(frames)
+        res["updated"] = NOW_IST.isoformat(timespec="minutes")
+        return res
+    section("backtest", backtests, "backtest.json")
 
     save("meta.json", {"updated": NOW_IST.isoformat(timespec="minutes"), "demo": DEMO,
                        "market_live": live_now, "status": status})

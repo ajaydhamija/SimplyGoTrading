@@ -2,7 +2,7 @@
 
 Free Indian stock-market analytics in the spirit of Stockezee and BluDragon — technical and fundamental
 screeners, a **Smart Money Concepts + stop-loss-hunt scanner**, CPR/ORB intraday levels, option-chain
-analytics, OI build-up, FII/DII flows, heatmaps, results and IPO calendars, insider trades and a trade journal.
+analytics, OI build-up, FII/DII flows, heatmaps, a news feed, a commodity (MCX) scanner, strategy backtests, results and IPO calendars, insider trades and a trade journal.
 
 **Live site:** https://ajaydhamija.github.io/SimplyGoTrading/
 
@@ -32,9 +32,6 @@ python -m http.server 8000            # open http://localhost:8000
 
 ## Roadmap ideas
 
-* Market news feed (RSS from NSE circulars, Moneycontrol, ET Markets)
-* Commodity (MCX) and crypto scanners
-* Backtests for each playbook screen
 * Broker-API real-time mode (private deployment)
 * Pine Script versions of the SMC/SL-hunt logic for TradingView alerts
 
