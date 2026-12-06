@@ -1,8 +1,8 @@
 # Switching on accounts and paid plans
 
 Everything is already built into the site. Until the settings below exist, the site stays fully free
-with no sign-in. Once you add them, sign-up, login, saved preferences and Pro plans (₹299/month,
-₹2,999/year) switch on, and paid data moves to a private store that only subscribers can read.
+with no sign-in. Once you add them, sign-up, login, saved preferences and Pro plans (₹199/month,
+₹1,499/year) switch on, and paid data moves to a private store that only subscribers can read.
 
 You need about 45 minutes, plus Razorpay's KYC approval time.
 
@@ -32,9 +32,12 @@ You need about 45 minutes, plus Razorpay's KYC approval time.
 2. Ask Razorpay support to enable **Subscriptions** on your account if it isn't on already.
 3. Start in **Test mode** (toggle at the top of the dashboard).
 4. **Subscriptions → Plans → Create plan**, twice:
-   * "SimplyGo Pro Monthly" — billing every **1 month**, amount **₹299**
-   * "SimplyGo Pro Yearly" — billing every **1 year**, amount **₹2,999**
+   * "SimplyGo Pro Monthly" — billing every **1 month**, amount **₹199**
+   * "SimplyGo Pro Yearly" — billing every **1 year**, amount **₹1,499**
    Copy both plan IDs (`plan_…`).
+   * GST: if you're GST-registered, these amounts should include GST and your invoices must show it.
+     If your turnover is below the GST threshold you won't be registered and charge no GST — check with
+     your CA either way.
 5. **Account & Settings → API keys** → generate a key. Copy the Key ID (`rzp_test_…`) and Key Secret.
 6. Webhook — do this after step 4 below, once you know the URL:
    **Account & Settings → Webhooks → Add new**
@@ -57,8 +60,8 @@ Repository → **Settings → Secrets and variables → Actions**.
 | `RAZORPAY_KEY_ID` | `rzp_test_…` (later `rzp_live_…`) |
 | `RAZORPAY_PLAN_MONTHLY` | monthly plan ID |
 | `RAZORPAY_PLAN_YEARLY` | yearly plan ID |
-| `PRICE_MONTHLY` | `299` |
-| `PRICE_YEARLY` | `2999` |
+| `PRICE_MONTHLY` | `199` |
+| `PRICE_YEARLY` | `1499` |
 | `SUPPORT_EMAIL` | the email shown on Contact / Terms pages |
 
 **Secrets** tab (never visible on the site):
@@ -74,7 +77,7 @@ Repository → **Settings → Secrets and variables → Actions**.
 ## 4. Deploy
 
 1. **Actions → Deploy accounts backend (Supabase) → Run workflow.** This creates the tables, security rules,
-   the private `premium` storage bucket and the four payment functions. Its log prints the webhook URL —
+   the private `premium` storage bucket and the five account and payment functions. Its log prints the webhook URL —
    finish Razorpay step 6 with it.
 2. **Actions → Update market data → Run workflow.** From this run on, paid data is uploaded privately and the
    site shows the sign-in button, plans and paywall.
@@ -100,6 +103,8 @@ Repository → **Settings → Secrets and variables → Actions**.
 * **Change prices** — edit the plans in Razorpay (new plan IDs), then update the `RAZORPAY_PLAN_*` and
   `PRICE_*` variables.
 * **See subscribers** — Supabase → Table editor → `subscriptions`.
+* **Account deletion** — users can delete their own account from the Account page; any live renewal is
+  cancelled at Razorpay first.
 
 ## How it fits together
 

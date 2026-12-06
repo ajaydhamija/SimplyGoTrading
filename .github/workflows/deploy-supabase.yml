@@ -1,6 +1,6 @@
 name: Deploy accounts backend (Supabase)
 
-# Pushes the database schema and the four payment/subscription functions to your Supabase project.
+# Pushes the database schema and the five account and payment functions to your Supabase project.
 # Runs when supabase/ changes, or manually from the Actions tab. Skips itself until the secrets exist.
 on:
   workflow_dispatch:
@@ -63,5 +63,6 @@ jobs:
           supabase functions deploy create-subscription --project-ref "$PROJECT_REF"
           supabase functions deploy verify-payment      --project-ref "$PROJECT_REF"
           supabase functions deploy cancel-subscription --project-ref "$PROJECT_REF"
+          supabase functions deploy delete-account      --project-ref "$PROJECT_REF"
           supabase functions deploy razorpay-webhook    --project-ref "$PROJECT_REF" --no-verify-jwt
           echo "Webhook URL for Razorpay: https://$PROJECT_REF.supabase.co/functions/v1/razorpay-webhook"

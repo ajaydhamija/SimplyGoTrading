@@ -9,7 +9,7 @@ const cache = {};
 const RAW = "https://raw.githubusercontent.com/ajaydhamija/SimplyGoTrading/gh-pages/data/";
 let dataBase = null;
 let CFG = null;
-const PREMIUM_DATA = name => ["stocks", "fno", "backtest", "fundamentals"].includes(name) || (name.startsWith("ohlc/") && !name.startsWith("ohlc/C_"));
+const PREMIUM_DATA = name => ["stocks", "backtest", "fundamentals", "commodities"].includes(name) || name.startsWith("ohlc/");
 const locked = () => CFG?.premium === "supabase";
 const canPremium = () => !locked() || Acct.paid;
 async function load(name) {
@@ -394,7 +394,6 @@ function drawChart(o, s, p) {
 const nextLabel = p => p.levels_date ? `the session after ${p.levels_date}` : "next session";
 
 V.fno = async tab => {
-  if (gate("F&O analytics")) return;
   const f = await load("fno"); if (!f) return noData();
   tab = tab || "chain";
   main.innerHTML = `<h1>F&amp;O</h1><div class="tabs" role="group">${[["chain", "Option chain"], ["buildup", "OI build-up"], ["ban", "Ban list"], ["lots", "Lot sizes"]].map(([k, t]) => `<button data-t="${k}" aria-pressed="${k === tab}">${t}</button>`).join("")}</div><div id="fb"></div>`;
@@ -618,6 +617,7 @@ const CSCREENS = [
   ["ob", "At an order block", r => r.smc?.in_bull_ob || r.smc?.in_bear_ob], ["ncpr", "Narrow CPR", r => r.plan?.narrow_cpr],
   ["st", "Supertrend flip", r => r.st_flip], ["rsi", "RSI extreme", r => r.rsi < 30 || r.rsi > 70]];
 V.commodities = async () => {
+  if (gate("Commodities scanner")) return;
   const d = await load("commodities"); if (!d) return noData();
   let cur = CSCREENS[0];
   main.innerHTML = `<h1>Commodities</h1><p class="lede">MCX tracks international futures converted at USD/INR (${n(d.usdinr, 3)}). The ₹ column is that parity price before import duty, GST and MCX's contract premium, so MCX quotes for gold and silver run a few percent higher. MCX trades Mon–Fri, 9:00 am to 11:30 pm IST.</p>
@@ -634,6 +634,7 @@ V.commodities = async () => {
   draw();
 };
 V.commodity = async tk => {
+  if (gate("Commodities scanner")) return;
   tk = decodeURIComponent(tk || "");
   const d = await load("commodities"); const r = d?.rows.find(x => x.s === tk);
   if (!r) { main.innerHTML = `<div class="empty">Unknown commodity.</div>`; return; }
@@ -786,15 +787,15 @@ const Acct = {
 };
 
 const PRO_FEATURES = ["40+ screeners with custom filters and CSV download", "Smart-money scanner: BOS/CHoCH, order blocks, FVGs, stop-loss hunts",
-  "Intraday levels: CPR, pivots, Camarilla, opening-range breakouts", "F&O: option-chain PCR, max pain, OI walls, OI build-up",
-  "Stock pages with SMC chart zones, technicals and fundamentals", "Backtests for every screen"];
-const FREE_FEATURES = ["Market today, sector heatmap, gainers and losers", "News and NSE filings", "Commodities scanner", "FII/DII flows, IPO scorecard, results calendar, insider filings", "Trade journal"];
+  "Intraday levels: CPR, pivots, Camarilla, opening-range breakouts",
+  "Stock pages with SMC chart zones, technicals and fundamentals", "Commodities scanner: SMC, stop-loss hunts and CPR on gold, silver, crude and more", "Backtests for every screen"];
+const FREE_FEATURES = ["Market today, sector heatmap, gainers and losers", "News and NSE filings", "F&O: option-chain PCR, max pain, OI walls, OI build-up, ban list", "FII/DII flows, IPO scorecard, results calendar, insider filings", "Trade journal"];
 
 function paywallHTML(what, compact) {
   const p = CFG || {};
-  return `<div class="paywall${compact ? " compact" : ""}"><h2>${esc(what)} ${compact ? "is" : "are"} part of SimplyGo Pro</h2>
+  return `<div class="paywall${compact ? " compact" : ""}"><h2>Unlock ${esc(what.charAt(0).toLowerCase() + what.slice(1))} with SimplyGo Pro</h2>
     ${compact ? "" : `<ul>${PRO_FEATURES.map(f => `<li>${esc(f)}</li>`).join("")}</ul>`}
-    <p>₹${n0(p.price_monthly || 299)} a month or ₹${n0(p.price_yearly || 2999)} a year.</p>
+    <p>₹${n0(p.price_monthly || 199)} a month or ₹${n0(p.price_yearly || 1499)} a year.</p>
     <p class="row"><a class="btn primary" href="#/pricing">See plans</a>${Acct.user ? "" : ` <a class="btn" href="#/login">Sign in</a>`}</p></div>`;
 }
 /** Renders the paywall in place of a premium page. Returns true when the page should stop. */
@@ -874,7 +875,7 @@ V.reset = async () => {
 };
 
 V.pricing = async () => {
-  const p = CFG || {}, m = p.price_monthly || 299, y = p.price_yearly || 2999, save = m * 12 - y;
+  const p = CFG || {}, m = p.price_monthly || 199, y = p.price_yearly || 1499, save = m * 12 - y;
   main.innerHTML = `<h1>Plans</h1><p class="lede">Market basics stay free. Pro unlocks the scanners and analytics.</p>
   <div class="plans">
     <div class="plan"><h2>Free</h2><div class="price">₹0</div><ul>${FREE_FEATURES.map(f => `<li>${esc(f)}</li>`).join("")}</ul>
@@ -937,6 +938,8 @@ V.account = async () => {
       <button class="btn">Save profile</button> <span id="pmsg2" class="small" role="status"></span></form>
     <h2>Payments</h2><div id="pays"></div>
     <p><button class="btn" id="out">Sign out</button></p>
+    <h2>Delete account</h2><p class="small dim">Deletes your login, profile, preferences and plan. Any active renewal is cancelled straight away. Payment records stay with Razorpay as the law requires.</p>
+    <p><button class="btn" id="del">Delete my account</button> <span id="dmsg" class="small" role="status"></span></p>
   </div><div>
     <h2>Preferences</h2><p class="dim small">Saved in a cookie on this browser and in your account, so they follow you to other devices.</p>
     <form id="prf" class="authform">
@@ -955,6 +958,13 @@ V.account = async () => {
     Prefs.set({ home: f.get("home"), heatUniverse: f.get("heatUniverse"), screen: f.get("screen"), fnoOnly: f.get("fnoOnly") === "on" });
     $("#prmsg").textContent = "Saved."; };
   $("#wl").onclick = e => { const x = e.target.dataset?.rm; if (!x) return; Prefs.set({ watchlist: Prefs.get("watchlist").filter(s => s !== x) }); e.target.remove(); };
+  const d = $("#del");
+  d.onclick = async () => {
+    if (!d.dataset.sure) { d.dataset.sure = 1; d.textContent = "Yes, delete everything"; $("#dmsg").textContent = "This can't be undone."; return; }
+    d.disabled = true;
+    try { await Acct.call("delete-account", {}); await Acct.sb.auth.signOut().catch(() => {}); Prefs.reset(); location.hash = "#/"; }
+    catch (err) { $("#dmsg").textContent = err.message; d.disabled = false; }
+  };
   const c = $("#cancel");
   if (c) c.onclick = async () => {
     if (!c.dataset.sure) { c.dataset.sure = 1; c.textContent = "Yes, cancel renewal"; $("#cmsg").textContent = `You'll keep Pro until ${fmtDate(s.current_end)}.`; return; }
@@ -982,7 +992,7 @@ V.privacy = () => policy("Privacy policy", `
   <h2>What we collect</h2><ul><li>Account details: email, name and (optionally) mobile number.</li><li>Your saved preferences and watchlist.</li><li>Subscription and payment status from Razorpay: plan, dates, payment IDs and amounts. Card, UPI and bank details go directly to Razorpay and never reach us.</li></ul>
   <h2>Cookies and storage</h2><ul><li><b>sgt_prefs</b> — a first-party cookie that stores your preferences while you're signed in (one year; removed when you sign out).</li><li>Your sign-in session is kept in your browser's local storage by Supabase, our login provider.</li><li>The trade journal is stored only in your browser.</li><li>We use no advertising or analytics trackers.</li></ul>
   <h2>Who processes it</h2><p>Supabase (accounts and database), Razorpay (payments) and GitHub Pages (hosting). We don't sell or share your data with anyone else.</p>
-  <h2>Your choices</h2><p>You can edit your profile and preferences on the account page. To delete your account and data, contact us: ${contactLine()}.</p>`);
+  <h2>Your choices</h2><p>You can edit your profile and preferences on the account page. You can delete your account and data yourself from the account page, or ask us to: ${contactLine()}.</p>`);
 V.refunds = () => policy("Refunds &amp; cancellation", `
   <ul><li>You can cancel auto-renewal at any time from your account page. You keep Pro until the end of the period you've paid for, and you won't be charged again.</li>
   <li>Payments for a period that has already started are not refundable, except as below.</li>

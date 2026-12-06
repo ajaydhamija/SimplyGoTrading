@@ -20,8 +20,7 @@ import requests
 SITE = Path(sys.argv[1] if len(sys.argv) > 1 else "_site")
 DATA = SITE / "data"
 
-PREMIUM = ["stocks.json", "fno.json", "backtest.json", "fundamentals.json"]          # plus every stock chart file in data/ohlc/
-FREE_OHLC_PREFIX = "C_"                                          # commodity charts stay free
+PREMIUM = ["stocks.json", "backtest.json", "fundamentals.json", "commodities.json"]   # plus every chart file in data/ohlc/
 
 url = os.environ.get("SUPABASE_URL", "").rstrip("/")
 service = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
@@ -31,8 +30,8 @@ config = {
     "supabase_url": url or None,
     "supabase_anon_key": anon or None,
     "razorpay_key_id": os.environ.get("RAZORPAY_KEY_ID") or None,
-    "price_monthly": int(os.environ.get("PRICE_MONTHLY") or 299),
-    "price_yearly": int(os.environ.get("PRICE_YEARLY") or 2999),
+    "price_monthly": int(os.environ.get("PRICE_MONTHLY") or 199),
+    "price_yearly": int(os.environ.get("PRICE_YEARLY") or 1499),
     "support_email": os.environ.get("SUPPORT_EMAIL") or None,
     "premium": "public",
 }
@@ -49,7 +48,7 @@ def upload(path: Path) -> tuple[str, bool, str]:
 
 def main():
     files = [DATA / f for f in PREMIUM if (DATA / f).exists()]
-    files += [p for p in (DATA / "ohlc").glob("*.json") if not p.name.startswith(FREE_OHLC_PREFIX)]
+    files += list((DATA / "ohlc").glob("*.json"))
     if url and service and anon:
         with ThreadPoolExecutor(16) as ex:
             results = list(ex.map(upload, files))
